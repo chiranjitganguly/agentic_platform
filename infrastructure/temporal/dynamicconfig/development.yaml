@@ -1,0 +1,48 @@
+# Temporal dynamic config for development
+# See: https://docs.temporal.io/references/dynamic-config
+
+# Global defaults
+# These are low-cost operations so we keep them high
+matching.numTaskqueues:
+  - value: 10000
+
+# Archive visibility
+archival.history.state:
+  - value: "enabled"
+
+archival.visibility.state:
+  - value: "enabled"
+
+# History shard count
+history.numHistoryShards:
+  - value: 4
+
+# Workflow execution limits
+workflow.maxExecutionTimeDays:
+  - value: 30
+
+# Activity and workflow timeout settings
+activity.defaultHeartbeatIntervalInSecs:
+  - value: 60
+
+workflow.maxIdLength:
+  - value: 1000
+
+# Queue depth limits
+matching.maxTaskqueueDispatchDepth:
+  - value: 100
+
+# Replication config (single cluster)
+cluster.enableCrossClusterOperations:
+  - value: false
+
+# Default history archival
+history.archival.maxArchiveSize:
+  - value: 1073741824  # 1GB
+
+# Visibility archival
+visibility.archival.enabled:
+  - value: true
+
+visibility.archival.enableRead:
+  - value: true

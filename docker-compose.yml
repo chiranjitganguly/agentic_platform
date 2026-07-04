@@ -1,30 +1,71 @@
 version: "3.9"
 
+# ==============================================================================
+# ENTERPRISE AGENT PLATFORM - Docker Compose Stack
+# ==============================================================================
+#
+# Optimized for 8GB Apple Silicon Mac using OrbStack
+#
+# PROFILES:
+#   core              - PostgreSQL, Redis, MinIO (base infrastructure)
+#   platform          - + Kafka, Temporal, Vault, Backstage
+#   observability     - + Prometheus, Grafana, Jaeger, Langfuse
+#   gateways          - + LiteLLM Proxy, MCP Gateway, Sample Agents
+#
+# USAGE:
+#   docker compose --profile core up -d
+#   docker compose --profile platform up -d
+#   docker compose --profile observability up -d
+#   docker compose --profile gateways up -d
+#
+# Memory optimization:
+#   - Alpine base images for small footprint
+#   - Minimal heap sizes for JVM services
+#   - Shared volumes for data persistence
+#   - Connection pooling configured
+#   - No unnecessary logging
+
 services:
+
   # ============================================================================
-  # CORE INFRASTRUCTURE - PostgreSQL, Redis, MinIO
+  # CORE - PostgreSQL (with pgvector), Redis, MinIO
   # ============================================================================
 
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16-alpine
     container_name: agent-platform-postgres
+    hostname: postgres
     environment:
       POSTGRES_USER: agent_user
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-password}
       POSTGRES_DB: agent_platform
-      POSTGRES_INITDB_ARGS: "-c max_connections=200"
+      POSTGRES_INITDB_ARGS: |
+        -c max_connections=100
+        -c shared_buffers=256MB
+        -c effective_cache_size=512MB
+        -c maintenance_work_mem=64MB
+        -c checkpoint_completion_target=0.9
+        -c wal_buffers=16MB
+        -c default_statistics_target=100
+        -c random_page_cost=1.1
+        -c effective_io_concurrency=200
+        -c work_mem=2560kB
+        -c min_wal_size=1GB
+        -c max_wal_size=4GB
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
     ports:
       - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U agent_user"]
+      test: ["CMD-SHELL", "pg_isready -U agent_user -d agent_platform"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 20s
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - core
       - platform
@@ -34,7 +75,18 @@ services:
   redis:
     image: redis:7-alpine
     container_name: agent-platform-redis
-    command: redis-server --requirepass ${REDIS_PASSWORD:-dev-password} --appendonly yes
+    hostname: redis
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD:-dev-password}
+      --appendonly yes
+      --appendfsync everysec
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+      --tcp-backlog 511
+      --timeout 0
+      --tcp-keepalive 300
+      --loglevel notice
     volumes:
       - redis_data:/data
     ports:
@@ -44,8 +96,10 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - core
       - platform
@@ -53,8 +107,9 @@ services:
       - gateways
 
   minio:
-    image: minio/minio:latest
+    image: minio/minio:alpine
     container_name: agent-platform-minio
+    hostname: minio
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-dev-password}
@@ -69,8 +124,10 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 20s
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - core
       - platform
@@ -78,12 +135,114 @@ services:
       - gateways
 
   # ============================================================================
-  # PLATFORM SERVICES - Auth, Secrets, Config
+  # PLATFORM - Kafka (KRaft), Temporal, Vault, Backstage
   # ============================================================================
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5-alpine
+    container_name: agent-platform-kafka
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTEN_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:29093"
+      KAFKA_LISTENERS: "PLAINTEXT://kafka:29092,CONTROLLER://kafka:29093,PLAINTEXT_HOST://0.0.0.0:9092"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_LOG_DIRS: "/tmp/kraft-combined-logs"
+      CLUSTER_ID: "MkQkTr1dT6es0tIh7GbISQ"
+      KAFKA_LOG_RETENTION_HOURS: 24
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_MIN_INSYNC_REPLICAS: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_HEAP_OPTS: "-Xms256M -Xmx512M"
+    volumes:
+      - kafka_data:/tmp/kraft-combined-logs
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions.sh", "--bootstrap-server=localhost:9092"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - agent-network
+    restart: unless-stopped
+    profiles:
+      - platform
+      - observability
+      - gateways
+
+  temporal:
+    image: temporalio/auto-setup:latest
+    container_name: agent-platform-temporal
+    hostname: temporal
+    environment:
+      DB: postgresql
+      DB_PORT: 5432
+      POSTGRES_USER: agent_user
+      POSTGRES_PWD: ${POSTGRES_PASSWORD:-dev-password}
+      POSTGRES_SEEDS: postgres
+      POSTGRES_DB: temporal
+      DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development.yaml
+      LOG_LEVEL: info
+      SERVICES: frontend,history,matching,worker
+    volumes:
+      - ./infrastructure/temporal/dynamicconfig:/etc/temporal/config/dynamicconfig
+    ports:
+      - "7233:7233"
+      - "9081:9081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "tctl", "workflow", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - agent-network
+    restart: unless-stopped
+    profiles:
+      - platform
+      - observability
+      - gateways
+
+  temporal-ui:
+    image: temporalio/ui:latest
+    container_name: agent-platform-temporal-ui
+    hostname: temporal-ui
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "8080:8080"
+    depends_on:
+      - temporal
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agent-network
+    restart: unless-stopped
+    profiles:
+      - platform
+      - observability
+      - gateways
 
   vault:
     image: vault:latest
     container_name: agent-platform-vault
+    hostname: vault
     environment:
       VAULT_DEV_ROOT_TOKEN_ID: dev-token
       VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
@@ -93,61 +252,72 @@ services:
       - IPC_LOCK
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - platform
       - observability
       - gateways
 
   # ============================================================================
-  # OBSERVABILITY STACK - Prometheus, Grafana, Jaeger, Langfuse
+  # OBSERVABILITY - Prometheus, Grafana, Jaeger, Langfuse
   # ============================================================================
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:alpine
     container_name: agent-platform-prometheus
+    hostname: prometheus
     volumes:
-      - ./infrastructure/observability/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./infrastructure/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
       - "--web.console.libraries=/etc/prometheus/console_libraries"
       - "--web.console.templates=/etc/prometheus/consoles"
     ports:
       - "9090:9090"
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9090"]
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9090/-/healthy"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - observability
       - gateways
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:alpine
     container_name: agent-platform-grafana
+    hostname: grafana
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
       GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_INSTALL_PLUGINS: grafana-piechart-panel
+      GF_SERVER_ROOT_URL: http://localhost:3001
+      GF_USERS_DEFAULT_THEME: dark
+      GF_EXPLORE_ENABLED: "true"
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./infrastructure/observability/grafana/dashboards:/etc/grafana/provisioning/dashboards
-      - ./infrastructure/observability/grafana/datasources:/etc/grafana/provisioning/datasources
+      - ./infrastructure/observability/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./infrastructure/observability/grafana/datasources:/etc/grafana/provisioning/datasources:ro
     ports:
       - "3001:3000"
     depends_on:
-      - prometheus
+      prometheus:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 20s
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - observability
       - gateways
@@ -155,9 +325,11 @@ services:
   jaeger:
     image: jaegertracing/all-in-one:latest
     container_name: agent-platform-jaeger
+    hostname: jaeger
     environment:
       COLLECTOR_ZIPKIN_HTTP_PORT: "9411"
       COLLECTOR_OTLP_ENABLED: "true"
+      MEMORY_MAX_TRACES: 10000
     ports:
       - "6831:6831/udp"
       - "6832:6832/udp"
@@ -166,13 +338,16 @@ services:
       - "14268:14268"
       - "14250:14250"
       - "9411:9411"
+      - "4317:4317"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:16686/api/services"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 20s
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - observability
       - gateways
@@ -180,46 +355,60 @@ services:
   langfuse:
     image: ghcr.io/langfuse/langfuse:latest
     container_name: agent-platform-langfuse
+    hostname: langfuse
     environment:
       DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/langfuse
       NEXTAUTH_SECRET: ${LANGFUSE_SECRET:-dev-secret-change-in-production}
       NEXTAUTH_URL: http://localhost:3002
       NODE_ENV: production
+      TELEMETRY_ENABLED: "false"
     ports:
       - "3002:3000"
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/api/public/health"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 30s
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - observability
       - gateways
 
   # ============================================================================
-  # GATEWAYS - LiteLLM, MCP Gateway
+  # GATEWAYS - LiteLLM Proxy, MCP Gateway
   # ============================================================================
 
   litellm-proxy:
     image: ghcr.io/berriai/litellm:main
     container_name: agent-platform-litellm-proxy
+    hostname: litellm-proxy
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-dev-key}
       LITELLM_LOG: "true"
       LITELLM_DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/litellm
+      LITELLM_CACHE: "redis"
+      LITELLM_REDIS_URL: redis://:${REDIS_PASSWORD:-dev-password}@redis:6379
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      PYTHONUNBUFFERED: "1"
     ports:
       - "8001:8000"
       - "4000:4000"
     depends_on:
-      - postgres
-      - jaeger
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - gateways
 
@@ -228,24 +417,29 @@ services:
       context: ./services/gateways/mcp-gateway
       dockerfile: Dockerfile
     container_name: agent-platform-mcp-gateway
+    hostname: mcp-gateway
     environment:
-      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       PROMETHEUS_PORT: "8080"
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
+      DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
     ports:
       - "8002:8000"
     depends_on:
-      - jaeger
-      - postgres
+      postgres:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - gateways
 
   # ============================================================================
-  # CONTROL PLANE - Backstage, Registry APIs
+  # CONTROL PLANE - Backstage, Agent Registry, MCP Registry
   # ============================================================================
 
   backstage:
@@ -253,6 +447,7 @@ services:
       context: ./services/control-plane/backstage
       dockerfile: Dockerfile
     container_name: agent-platform-backstage
+    hostname: backstage
     environment:
       NODE_ENV: development
       BACKSTAGE_BASE_URL: http://localhost:3000
@@ -263,9 +458,11 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - platform
       - observability
@@ -276,9 +473,10 @@ services:
       context: ./services/control-plane/agent-registry
       dockerfile: Dockerfile
     container_name: agent-platform-agent-registry
+    hostname: agent-registry
     environment:
       DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
-      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
@@ -291,6 +489,7 @@ services:
         condition: service_healthy
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - platform
       - observability
@@ -301,9 +500,10 @@ services:
       context: ./services/control-plane/mcp-registry
       dockerfile: Dockerfile
     container_name: agent-platform-mcp-registry
+    hostname: mcp-registry
     environment:
       DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
-      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
@@ -316,6 +516,7 @@ services:
         condition: service_healthy
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - platform
       - observability
@@ -330,15 +531,19 @@ services:
       context: ./services/data-plane/agent-runtime
       dockerfile: Dockerfile
     container_name: agent-platform-agent-runtime
+    hostname: agent-runtime
     environment:
       DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-password}@redis:6379
-      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
       LITELLM_PROXY_URL: http://litellm-proxy:8000
       MCP_GATEWAY_URL: http://mcp-gateway:8000
+      TEMPORAL_HOST: temporal
+      TEMPORAL_PORT: "7233"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     ports:
       - "8005:8000"
     depends_on:
@@ -348,8 +553,13 @@ services:
         condition: service_healthy
       jaeger:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - gateways
 
@@ -358,13 +568,16 @@ services:
       context: ./services/data-plane/workflow-engine
       dockerfile: Dockerfile
     container_name: agent-platform-workflow-engine
+    hostname: workflow-engine
     environment:
       DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-password}@redis:6379
-      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
+      TEMPORAL_HOST: temporal
+      TEMPORAL_PORT: "7233"
     ports:
       - "8006:8000"
     depends_on:
@@ -374,13 +587,16 @@ services:
         condition: service_healthy
       jaeger:
         condition: service_healthy
+      temporal:
+        condition: service_healthy
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - gateways
 
   # ============================================================================
-  # SAMPLE AGENTS - Examples for development
+  # SAMPLE AGENTS
   # ============================================================================
 
   google-adk-agent:
@@ -388,8 +604,9 @@ services:
       context: ./services/sample-agents/google-adk-agent
       dockerfile: Dockerfile
     container_name: agent-platform-google-adk-agent
+    hostname: google-adk-agent
     environment:
-      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
@@ -402,6 +619,7 @@ services:
         condition: service_healthy
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - gateways
 
@@ -410,8 +628,9 @@ services:
       context: ./services/sample-agents/research-agent
       dockerfile: Dockerfile
     container_name: agent-platform-research-agent
+    hostname: research-agent
     environment:
-      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
@@ -424,16 +643,34 @@ services:
         condition: service_healthy
     networks:
       - agent-network
+    restart: unless-stopped
     profiles:
       - gateways
 
+# ==============================================================================
+# VOLUMES
+# ==============================================================================
+
 volumes:
   postgres_data:
+    driver: local
   redis_data:
+    driver: local
   minio_data:
+    driver: local
+  kafka_data:
+    driver: local
   prometheus_data:
+    driver: local
   grafana_data:
+    driver: local
+
+# ==============================================================================
+# NETWORKS
+# ==============================================================================
 
 networks:
   agent-network:
     driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-agent-platform

@@ -2,51 +2,74 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
   external_labels:
-    cluster: local
-    environment: development
+    monitor: agent-platform
 
 scrape_configs:
+  # Prometheus itself
   - job_name: prometheus
     static_configs:
-      - targets:
-          - localhost:9090
+      - targets: ["localhost:9090"]
 
-  - job_name: agent-runtime
+  # Jaeger metrics
+  - job_name: jaeger
     static_configs:
-      - targets:
-          - agent-runtime:8000
+      - targets: ["jaeger:14269"]
+
+  # LiteLLM Proxy
+  - job_name: litellm-proxy
+    static_configs:
+      - targets: ["litellm-proxy:8000"]
     metrics_path: /metrics
 
-  - job_name: workflow-engine
-    static_configs:
-      - targets:
-          - workflow-engine:8000
-    metrics_path: /metrics
-
-  - job_name: agent-registry
-    static_configs:
-      - targets:
-          - agent-registry:8000
-    metrics_path: /metrics
-
-  - job_name: mcp-registry
-    static_configs:
-      - targets:
-          - mcp-registry:8000
-    metrics_path: /metrics
-
+  # MCP Gateway
   - job_name: mcp-gateway
     static_configs:
-      - targets:
-          - mcp-gateway:8000
+      - targets: ["mcp-gateway:8080"]
     metrics_path: /metrics
 
-  - job_name: postgres
+  # Agent Runtime
+  - job_name: agent-runtime
     static_configs:
-      - targets:
-          - localhost:5432
+      - targets: ["agent-runtime:8000"]
+    metrics_path: /metrics
+    scrape_interval: 5s
 
-alerting:
-  alertmanagers:
-    - static_configs:
-        - targets: []
+  # Workflow Engine
+  - job_name: workflow-engine
+    static_configs:
+      - targets: ["workflow-engine:8000"]
+    metrics_path: /metrics
+    scrape_interval: 5s
+
+  # Agent Registry
+  - job_name: agent-registry
+    static_configs:
+      - targets: ["agent-registry:8000"]
+    metrics_path: /metrics
+
+  # MCP Registry
+  - job_name: mcp-registry
+    static_configs:
+      - targets: ["mcp-registry:8000"]
+    metrics_path: /metrics
+
+  # Sample agents
+  - job_name: google-adk-agent
+    static_configs:
+      - targets: ["google-adk-agent:8000"]
+    metrics_path: /metrics
+
+  - job_name: research-agent
+    static_configs:
+      - targets: ["research-agent:8000"]
+    metrics_path: /metrics
+
+  # PostgreSQL (via postgres exporter if available)
+  # - job_name: postgres
+  #   static_configs:
+  #     - targets: ["postgres-exporter:9187"]
+
+  # Redis (via redis exporter if available)
+  # - job_name: redis
+  #   static_configs:
+  #     - targets: ["redis-exporter:9121"]
