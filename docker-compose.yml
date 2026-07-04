@@ -379,6 +379,54 @@ services:
     profiles:
       - gateways
 
+  # ============================================================================
+  # SAMPLE AGENTS - Examples for development
+  # ============================================================================
+
+  google-adk-agent:
+    build:
+      context: ./services/sample-agents/google-adk-agent
+      dockerfile: Dockerfile
+    container_name: agent-platform-google-adk-agent
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+      LITELLM_PROXY_URL: http://litellm-proxy:8000
+      MCP_GATEWAY_URL: http://mcp-gateway:8000
+    ports:
+      - "8010:8000"
+    depends_on:
+      jaeger:
+        condition: service_healthy
+    networks:
+      - agent-network
+    profiles:
+      - gateways
+
+  research-agent:
+    build:
+      context: ./services/sample-agents/research-agent
+      dockerfile: Dockerfile
+    container_name: agent-platform-research-agent
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+      LITELLM_PROXY_URL: http://litellm-proxy:8000
+      MCP_GATEWAY_URL: http://mcp-gateway:8000
+    ports:
+      - "8011:8000"
+    depends_on:
+      jaeger:
+        condition: service_healthy
+    networks:
+      - agent-network
+    profiles:
+      - gateways
+
 volumes:
   postgres_data:
   redis_data:
