@@ -117,7 +117,7 @@ async def gateway_route(request: Request, path: str) -> StreamingResponse:
             service_name = "agent-registry"
             target_path = path  # Keep full path
         elif path.startswith("llm/"):
-            service_name = "litellm-proxy"
+            service_name = "litellm"
             target_path = path.replace("llm/", "", 1)
         elif path.startswith("mcp/"):
             service_name = "mcp-gateway"

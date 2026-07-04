@@ -42,11 +42,12 @@ class GatewayConfig(BaseModel):
                 prefix="/api/v1",
                 health_check_path="/health/live",
             ),
-            "litellm-proxy": ServiceRoute(
-                name="litellm-proxy",
-                base_url=os.getenv("LITELLM_PROXY_URL", "http://litellm-proxy:8000"),
+            "litellm": ServiceRoute(
+                name="litellm",
+                base_url=os.getenv("LITELLM_SERVICE_URL", "http://litellm-service:8001"),
                 prefix="/v1",
                 timeout=300,  # LLM calls can be slow
+                health_check_path="/health/live",
             ),
             "mcp-gateway": ServiceRoute(
                 name="mcp-gateway",

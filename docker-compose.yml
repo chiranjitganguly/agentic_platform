@@ -398,7 +398,7 @@ services:
       JAEGER_AGENT_PORT: "6831"
       PLATFORM_API_URL: http://platform-api:8000
       AGENT_REGISTRY_URL: http://agent-registry:8000
-      LITELLM_PROXY_URL: http://litellm-proxy:8000
+      LITELLM_SERVICE_URL: http://litellm-service:8001
       MCP_GATEWAY_URL: http://mcp-gateway:8000
     ports:
       - "6000:6000"
@@ -407,6 +407,8 @@ services:
         condition: service_healthy
       agent-registry:
         condition: service_healthy
+      litellm-service:
+        condition: service_healthy
       jaeger:
         condition: service_healthy
     networks:
@@ -414,6 +416,68 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:6000/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    profiles:
+      - gateways
+
+  litellm-service:
+    build:
+      context: ./services/gateways/litellm-service
+      dockerfile: Dockerfile
+    container_name: agent-platform-litellm-service
+    hostname: litellm-service
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+      # OpenAI Configuration
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_TIMEOUT: ${OPENAI_TIMEOUT:-30}
+      OPENAI_MAX_RETRIES: ${OPENAI_MAX_RETRIES:-3}
+      OPENAI_PRIORITY: ${OPENAI_PRIORITY:-100}
+      # Azure OpenAI Configuration
+      AZURE_API_KEY: ${AZURE_API_KEY:-}
+      AZURE_API_BASE: ${AZURE_API_BASE:-}
+      AZURE_API_VERSION: ${AZURE_API_VERSION:-2023-05-15}
+      AZURE_TIMEOUT: ${AZURE_TIMEOUT:-30}
+      AZURE_MAX_RETRIES: ${AZURE_MAX_RETRIES:-3}
+      AZURE_PRIORITY: ${AZURE_PRIORITY:-200}
+      # Anthropic Configuration
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_TIMEOUT: ${ANTHROPIC_TIMEOUT:-30}
+      ANTHROPIC_MAX_RETRIES: ${ANTHROPIC_MAX_RETRIES:-3}
+      ANTHROPIC_PRIORITY: ${ANTHROPIC_PRIORITY:-150}
+      # Ollama Configuration (local)
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      OLLAMA_TIMEOUT: ${OLLAMA_TIMEOUT:-60}
+      OLLAMA_MAX_RETRIES: ${OLLAMA_MAX_RETRIES:-2}
+      OLLAMA_PRIORITY: ${OLLAMA_PRIORITY:-300}
+      # vLLM Configuration (local)
+      VLLM_BASE_URL: ${VLLM_BASE_URL:-}
+      VLLM_TIMEOUT: ${VLLM_TIMEOUT:-60}
+      VLLM_MAX_RETRIES: ${VLLM_MAX_RETRIES:-2}
+      VLLM_PRIORITY: ${VLLM_PRIORITY:-400}
+      # Global Settings
+      DEFAULT_LLM_PROVIDER: ${DEFAULT_LLM_PROVIDER:-openai}
+      LITELLM_CACHE_ENABLED: ${LITELLM_CACHE_ENABLED:-true}
+      LITELLM_CACHE_TTL: ${LITELLM_CACHE_TTL:-3600}
+      LITELLM_LOG_TOKENS: ${LITELLM_LOG_TOKENS:-true}
+      LITELLM_TIMEOUT: ${LITELLM_TIMEOUT:-30}
+    ports:
+      - "8001:8001"
+    depends_on:
+      jaeger:
+        condition: service_healthy
+    networks:
+      - agent-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health/live"]
       interval: 10s
       timeout: 5s
       retries: 5
