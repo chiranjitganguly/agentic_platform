@@ -1,8 +1,13 @@
-"""Models for Research Agent."""
+"""Models for Research Agent.
+
+Uses shared models from platform-sdk where applicable.
+Agent-specific models are defined here.
+"""
 
 from typing import Any, TypedDict
 
 from pydantic import BaseModel, Field
+from platform_sdk import AgentCard as SDKAgentCard, HealthResponse as SDKHealthResponse
 
 
 class ResearchState(TypedDict):
@@ -15,58 +20,26 @@ class ResearchState(TypedDict):
     iteration: int
 
 
-class AgentCard(BaseModel):
-    """Agent Card metadata for discovery and management."""
+class AgentCard(SDKAgentCard):
+    """Research Agent card - extends SDK base with agent-specific defaults."""
 
     name: str = "Research Agent"
     version: str = "0.1.0"
     description: str = (
         "Research agent using LangGraph for multi-step agentic reasoning. "
-        "Performs web research and analysis to answer complex questions."
+        "Performs iterative research and analysis to answer complex questions."
     )
     author: str = "Agent Platform"
-    capabilities: list[str] = Field(
-        default=[
-            "research",
-            "analysis",
-            "synthesis",
-            "web-search",
-            "reasoning",
-        ]
-    )
-    input_schema: dict[str, Any] = Field(
-        default={
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "Research query or topic",
-                }
-            },
-            "required": ["query"],
-        }
-    )
-    output_schema: dict[str, Any] = Field(
-        default={
-            "type": "object",
-            "properties": {
-                "findings": {
-                    "type": "array",
-                    "description": "Research findings",
-                },
-                "analysis": {
-                    "type": "string",
-                    "description": "Synthesized analysis",
-                },
-                "metadata": {
-                    "type": "object",
-                    "description": "Response metadata",
-                },
-            },
-        }
-    )
-    required_tools: list[str] = Field(default=["web-search"])
-    supported_models: list[str] = Field(default=["gpt-4", "gpt-3.5-turbo"])
+    capabilities: list[str] = [
+        "research",
+        "analysis",
+        "synthesis",
+        "web-search",
+        "reasoning",
+        "iterative-refinement",
+    ]
+    required_tools: list[str] = ["web-search"]
+    supported_models: list[str] = ["gpt-4", "gpt-3.5-turbo", "claude-3"]
 
 
 class InvokeRequest(BaseModel):
@@ -85,8 +58,7 @@ class InvokeResponse(BaseModel):
     iterations_used: int = Field(default=0, description="Iterations used")
 
 
-class HealthResponse(BaseModel):
-    """Health check response."""
+# Re-export SDK health response for convenience
+HealthResponse = SDKHealthResponse
 
-    status: str = Field(..., description="Health status")
-    message: str = Field(default="", description="Status message")
+__all__ = ["ResearchState", "AgentCard", "InvokeRequest", "InvokeResponse", "HealthResponse"]

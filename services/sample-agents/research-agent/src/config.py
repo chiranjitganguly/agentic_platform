@@ -1,39 +1,22 @@
-"""Configuration for Research Agent."""
+"""Research Agent configuration.
 
-from pydantic_settings import BaseSettings
+This service uses Settings from platform-sdk, which loads all configuration
+from environment variables with the following defaults:
 
+- APP_NAME=agent-platform-service
+- ENVIRONMENT=development
+- LOG_LEVEL=INFO
+- LITELLM_PROXY_URL=http://localhost:8001
+- MCP_GATEWAY_URL=http://localhost:8002
+- OTEL_ENABLED=true
+- JAEGER_AGENT_HOST=localhost
+- JAEGER_AGENT_PORT=6831
 
-class Settings(BaseSettings):
-    """Research Agent configuration."""
+For full list of available configuration options, see:
+  platform_sdk.config.Settings
+"""
 
-    app_name: str = "research-agent"
-    environment: str = "development"
-    debug: bool = False
-    log_level: str = "INFO"
+from platform_sdk import Settings
 
-    # LLM Configuration (via LiteLLM)
-    litellm_proxy_url: str = "http://localhost:8001"
-    litellm_model: str = "gpt-4"
-    max_iterations: int = 10
-
-    # Tool Configuration
-    mcp_gateway_url: str = "http://localhost:8002"
-    tavily_api_key: str = ""
-
-    # Observability
-    otel_enabled: bool = True
-    otel_exporter_otlp_endpoint: str = "http://localhost:4317"
-    jaeger_agent_host: str = "localhost"
-    jaeger_agent_port: int = 6831
-
-    class Config:
-        """Pydantic config."""
-
-        env_file = ".env"
-        env_file_encoding = "utf-8"
-        case_sensitive = False
-
-
-def get_settings() -> Settings:
-    """Get settings."""
-    return Settings()
+# Re-export for convenience, but all config comes from platform-sdk
+__all__ = ["Settings"]

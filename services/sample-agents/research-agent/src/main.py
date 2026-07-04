@@ -1,14 +1,30 @@
 """FastAPI application for Research Agent."""
 
+import time
 from fastapi import FastAPI, HTTPException
 from prometheus_client import Counter, Histogram
-import time
 
-from src.config import get_settings
+from platform_sdk import (
+    Settings,
+    get_logger,
+    setup_logging,
+    setup_observability,
+    tracer,
+    error_handler_middleware,
+    correlation_id_middleware,
+    InvalidRequestError,
+    HealthResponse as SDKHealthResponse,
+)
+
 from src.graph import ResearchGraph
-from src.models import AgentCard, HealthResponse, InvokeRequest, InvokeResponse
+from src.models import AgentCard, InvokeRequest, InvokeResponse, HealthResponse
 
-settings = get_settings()
+settings = Settings()
+setup_logging(settings.log_level, settings.log_format)
+setup_observability(settings)
+
+logger = get_logger(__name__)
+
 graph = ResearchGraph(settings)
 
 app = FastAPI(
@@ -16,6 +32,10 @@ app = FastAPI(
     description="Research agent using LangGraph for multi-step agentic reasoning",
     version="0.1.0",
 )
+
+# Add middleware (in order)
+app.add_middleware(error_handler_middleware)
+app.add_middleware(correlation_id_middleware)
 
 # Metrics
 invocation_count = Counter(
@@ -33,13 +53,13 @@ invocation_duration = Histogram(
 @app.on_event("startup")
 async def startup_event() -> None:
     """Startup event."""
-    pass
+    logger.info("Research Agent starting up")
 
 
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
     """Shutdown event."""
-    pass
+    logger.info("Research Agent shutting down")
 
 
 @app.get("/")
@@ -53,15 +73,25 @@ async def root() -> dict[str, str]:
 
 
 @app.get("/health/live")
-async def liveness() -> HealthResponse:
+async def liveness() -> SDKHealthResponse:
     """Liveness probe - is the service running?"""
-    return HealthResponse(status="alive", message="Service is running")
+    with tracer.start_as_current_span("health_live"):
+        return SDKHealthResponse(
+            status="healthy",
+            message="Service is running",
+            checks={"graph": True},
+        )
 
 
 @app.get("/health/ready")
-async def readiness() -> HealthResponse:
+async def readiness() -> SDKHealthResponse:
     """Readiness probe - is the service ready to accept traffic?"""
-    return HealthResponse(status="ready", message="Service is ready to accept requests")
+    with tracer.start_as_current_span("health_ready"):
+        return SDKHealthResponse(
+            status="healthy",
+            message="Service is ready to accept requests",
+            checks={"graph": True},
+        )
 
 
 @app.get("/card")
@@ -81,29 +111,58 @@ async def invoke(request: InvokeRequest) -> InvokeResponse:
         Research findings and analysis
     """
     start_time = time.time()
-    try:
-        result = await graph.invoke(
-            query=request.query,
-            max_iterations=request.max_iterations,
-        )
 
-        invocation_count.labels(agent_id="research-agent", status="success").inc()
-        invocation_duration.labels(agent_id="research-agent").observe(
-            time.time() - start_time
-        )
+    with tracer.start_as_current_span("invoke_research") as span:
+        span.set_attribute("agent.id", "research-agent")
+        span.set_attribute("query", request.query[:50])
 
-        return InvokeResponse(
-            findings=result["findings"],
-            analysis=result["analysis"],
-            metadata={
-                "iterations": result["iterations"],
-                "message_count": len(result["messages"]),
-            },
-            iterations_used=result["iterations"],
-        )
-    except Exception as e:
-        invocation_count.labels(agent_id="research-agent", status="error").inc()
-        raise HTTPException(status_code=500, detail=str(e))
+        try:
+            if not request.query:
+                raise InvalidRequestError("Query cannot be empty")
+
+            logger.info(
+                "invoking_research",
+                query=request.query[:50],
+                max_iterations=request.max_iterations,
+            )
+
+            result = await graph.invoke(
+                query=request.query,
+                max_iterations=request.max_iterations,
+            )
+
+            duration = time.time() - start_time
+            invocation_count.labels(agent_id="research-agent", status="success").inc()
+            invocation_duration.labels(agent_id="research-agent").observe(duration)
+
+            span.set_attribute("status", "success")
+            span.set_attribute("iterations", result["iterations"])
+            span.set_attribute("duration_ms", int(duration * 1000))
+
+            logger.info(
+                "research_completed",
+                iterations=result["iterations"],
+                duration_ms=int(duration * 1000),
+                findings_count=len(result["findings"]),
+            )
+
+            return InvokeResponse(
+                findings=result["findings"],
+                analysis=result["analysis"],
+                metadata={
+                    "iterations": result["iterations"],
+                    "message_count": len(result["messages"]),
+                },
+                iterations_used=result["iterations"],
+            )
+
+        except Exception as e:
+            invocation_count.labels(agent_id="research-agent", status="error").inc()
+            span.set_attribute("status", "error")
+            span.set_attribute("error.message", str(e))
+
+            logger.error("research_failed", error=str(e))
+            raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/metrics")
