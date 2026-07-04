@@ -79,11 +79,13 @@ minio:9000/9001   - MinIO S3 storage
 ### Platform Profile (`+2GB`)
 
 ```
-kafka:9092        - Kafka 7.5 (KRaft mode, no Zookeeper)
-temporal:7233     - Temporal Server (workflow orchestration)
-temporal-ui:8080  - Temporal Web UI
-vault:8200        - HashiCorp Vault (secrets management)
-backstage:3000    - Backstage (developer portal)
+kafka:9092           - Kafka 7.5 (KRaft mode, no Zookeeper)
+temporal:7233        - Temporal Server (workflow orchestration)
+temporal-ui:8080     - Temporal Web UI
+vault:8200           - HashiCorp Vault (secrets management)
+backstage:3000       - Backstage (developer portal)
+platform-api:7000    - Platform API Service
+agent-registry:8003  - Agent Registry Service
 ```
 
 **Memory Usage:**
@@ -91,7 +93,9 @@ backstage:3000    - Backstage (developer portal)
 - Temporal: ~1024MB
 - Vault: ~128MB
 - Backstage: ~512MB
-- **Total: ~2.2GB**
+- Platform API: ~200MB
+- Agent Registry: ~200MB
+- **Total: ~2.6GB**
 
 ### Observability Profile (`+1.5GB`)
 
@@ -109,30 +113,36 @@ langfuse:3002     - Langfuse (LLM monitoring)
 - Langfuse: ~512MB
 - **Total: ~1.5GB**
 
-### Gateways Profile (`+1.5GB`)
+### Gateways Profile (`+2GB`)
 
 ```
 litellm-proxy:8001      - LiteLLM proxy (LLM gateway)
 mcp-gateway:8002        - MCP Gateway (tool invocation)
+agent-registry:8003     - Agent discovery registry (built-in)
 agent-runtime:8005      - Agent execution service
 workflow-engine:8006    - Temporal workflow execution
-agent-registry:8003     - Agent discovery registry
 mcp-registry:8004       - MCP server registry
 google-adk-agent:8010   - Sample Google ADK agent
 research-agent:8011     - Sample LangGraph agent
 ```
 
 **Memory Usage:**
-- Each service: ~256-512MB
-- **Total: ~1.5GB**
+- LiteLLM Proxy: ~512MB
+- MCP Gateway: ~256MB
+- Agent Registry: ~200MB
+- Agent Runtime: ~256MB
+- Workflow Engine: ~256MB
+- MCP Registry: ~256MB
+- Sample Agents: ~512MB
+- **Total: ~2.2GB**
 
 ### Total Resource Usage
 
 | Profile | Services | Memory | Time to Start |
 |---------|----------|--------|---|
 | core | 3 | ~750MB | 30s |
-| core + platform | 8 | ~3GB | 60s |
-| all | 20+ | ~5-6GB | 90s |
+| core + platform | 10 | ~3.4GB | 60s |
+| all | 22+ | ~6-7GB | 120s |
 
 **Fits comfortably on 8GB with OrbStack.**
 
@@ -198,6 +208,45 @@ docker compose up postgres kafka temporal -d
 ```
 
 ## Service Details
+
+### Agent Registry
+
+- **Image:** `services/platform/agent-registry:latest` (built from Dockerfile)
+- **Port:** 8003
+- **Language:** Python 3.11 with FastAPI
+- **Database:** PostgreSQL (agent_platform database)
+- **Dependencies:** Jaeger for tracing
+
+**Features:**
+- Agent registration and discovery
+- Full-text search with multi-filtering
+- Version management
+- Health status tracking
+- Ownership tracking with team support
+- Tag-based organization
+
+**Health Check:**
+```bash
+curl http://localhost:8003/health/live
+curl http://localhost:8003/api/v1/status/info
+```
+
+**Endpoints:**
+- `POST /api/v1/agents` — Register agent
+- `GET /api/v1/discover/{id}` — Discover by ID
+- `GET /api/v1/discover/by-name/{name}` — Discover by name
+- `POST /api/v1/search` — Advanced search
+- `GET /api/v1/search/by-tag/{tag}` — Search by tag
+- `GET /api/v1/search/by-capability/{capability}` — Search by capability
+- `POST /api/v1/agents/{id}/versions` — Publish version
+- `PATCH /api/v1/agents/{id}/health` — Update health status
+- `PATCH /api/v1/agents/{id}` — Update metadata
+- `GET /metrics` — Prometheus metrics
+
+**Documentation:**
+```bash
+open http://localhost:8003/docs
+```
 
 ### PostgreSQL (pgvector)
 

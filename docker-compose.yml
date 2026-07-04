@@ -467,6 +467,44 @@ services:
       - gateways
 
   # ============================================================================
+  # AGENT REGISTRY - Agent Discovery and Management
+  # ============================================================================
+
+  agent-registry:
+    build:
+      context: ./services/platform/agent-registry
+      dockerfile: Dockerfile
+    container_name: agent-platform-agent-registry
+    hostname: agent-registry
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+    ports:
+      - "8003:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
+    networks:
+      - agent-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    profiles:
+      - platform
+      - observability
+      - gateways
+
+  # ============================================================================
   # CONTROL PLANE - Backstage, Agent Registry, MCP Registry
   # ============================================================================
 
