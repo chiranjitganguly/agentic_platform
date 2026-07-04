@@ -1,582 +1,467 @@
-# Agent Platform Architecture
+# Enterprise Agent Platform - System Architecture
+
+Comprehensive documentation of the system design, components, interactions, and deployment patterns for the Enterprise Agent Platform.
+
+**Last Updated:** July 5, 2026  
+**Version:** 0.1.0  
+**Status:** Production-Ready (Core Services)
+
+---
+
+## Table of Contents
+
+1. [System Overview](#system-overview)
+2. [Architectural Layers](#architectural-layers)
+3. [Core Services](#core-services)
+4. [Infrastructure & Data Layer](#infrastructure--data-layer)
+5. [Observability Stack](#observability-stack)
+6. [Control Plane](#control-plane)
+7. [Data Flow](#data-flow)
+8. [Security Architecture](#security-architecture)
+9. [Deployment Patterns](#deployment-patterns)
+10. [Design Decisions](#design-decisions)
+11. [Future Architecture](#future-architecture)
+
+---
 
 ## System Overview
 
+### High-Level Architecture
+
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                        DEVELOPER PORTAL                             │
-│  ┌────────────────────────────────────────────────────────────────┐ │
-│  │  Backstage                                                     │ │
-│  │  • Agent Discovery & Management                               │ │
-│  │  • Workflow Monitoring                                        │ │
-│  │  • MCP Tool Browser                                           │ │
-│  │  • Observability Dashboards (Grafana, Prometheus, Jaeger)    │ │
-│  └────────────────────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────────────┘
+│                         Client Applications                         │
+├─────────────────────────────────────────────────────────────────────┤
+│                                                                     │
+│  ┌──────────────────────────┐         ┌──────────────────────────┐ │
+│  │  Platform API (7000)     │ ←────→  │ Agent Registry (8003)   │ │
+│  │  - Health checks         │         │ - Agent discovery       │ │
+│  │  - Metrics               │         │ - Version management    │ │
+│  │  - Status endpoints      │         │ - Health tracking       │ │
+│  └──────────────────────────┘         └──────────────────────────┘ │
+│                 │                              │                   │
+│  ┌──────────────┴──────────────────────────────┴─────────────────┐ │
+│  │           Gateway Layer (Routing & Integration)              │ │
+│  ├─────────────────────────────────────────────────────────────┤ │
+│  │ LiteLLM Proxy (8001)    MCP Gateway (8002)                   │ │
+│  │ - LLM routing           - Tool routing                        │ │
+│  │ - Cost tracking         - Capability discovery               │ │
+│  │ - Fallback strategy     - Schema validation                  │ │
+│  └─────────────────────────────────────────────────────────────┘ │
+│                           │                                       │
+└───────────────────────────┼───────────────────────────────────────┘
+                            │
+         ┌──────────────────┼──────────────────┐
+         │                  │                  │
+    ┌────▼─────┐    ┌──────▼────────┐   ┌────▼──────┐
+    │PostgreSQL│    │Redis (Cache)  │   │MinIO      │
+    │+ pgvector│    │+ Persistence  │   │(Storage)  │
+    └──────────┘    └───────────────┘   └───────────┘
+         │
+    ┌────▼─────────────────────────────────┐
+    │  Kafka (KRaft) - Event Streaming    │
+    │  └─ Agent lifecycle events           │
+    │  └─ Workflow state changes           │
+    │  └─ Audit logs                       │
+    └────┬─────────────────────────────────┘
+         │
+    ┌────▼──────────────────────────────────┐
+    │  Temporal - Workflow Orchestration   │
+    │  └─ Multi-step workflows             │
+    │  └─ Durability guarantees            │
+    │  └─ Compensation logic               │
+    └────────────────────────────────────────┘
 
-┌─────────────────────────────────────────────────────────────────────┐
-│                      CONTROL PLANE                                   │
-│  ┌─────────────────┐  ┌─────────────────┐  ┌──────────────────────┐│
-│  │ Agent Registry  │  │  MCP Registry   │  │ Workflow Registry    ││
-│  │                 │  │                 │  │                      ││
-│  │ • Agent Cards   │  │ • Tool Schemas  │  │ • Workflow Defs      ││
-│  │ • Capabilities  │  │ • Tool Status   │  │ • Execution History  ││
-│  │ • Health Status │  │ • Auth Metadata │  │ • Activity Logs      ││
-│  └─────────────────┘  └─────────────────┘  └──────────────────────┘│
-└─────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│             Observability Stack (Complete)                           │
+├──────────────────────────────────────────────────────────────────────┤
+│ Prometheus (9090) ← Metrics Collection                              │
+│ Grafana (3001) ← Dashboards & Visualization                        │
+│ Jaeger (16686) ← Distributed Tracing (OpenTelemetry)               │
+│ Langfuse (3002) ← LLM Monitoring & Cost Tracking                   │
+└──────────────────────────────────────────────────────────────────────┘
 
-┌─────────────────────────────────────────────────────────────────────┐
-│                       DATA PLANE                                     │
-│  ┌─────────────────────────────────────┐  ┌───────────────────────┐│
-│  │   Agent Runtime                     │  │  Workflow Engine      ││
-│  │  • Host and run agents              │  │  • Temporal Client    ││
-│  │  • LangGraph state machines         │  │  • Workflow exec      ││
-│  │  • Route requests to agents         │  │  • Activity handling  ││
-│  │  • Manage agent lifecycle           │  │  • Compensation      ││
-│  └─────────────────────────────────────┘  └───────────────────────┘│
-└─────────────────────────────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────────────────────────────┐
-│                     GATEWAYS & BROKERS                              │
-│  ┌──────────────────────┐  ┌──────────────────────────────────────┐│
-│  │   MCP Gateway        │  │    LiteLLM Proxy                     ││
-│  │                      │  │                                      ││
-│  │ • Tool routing       │  │ • Model routing                      ││
-│  │ • Schema resolution  │  │ • Fallback handling                  ││
-│  │ • Invocation         │  │ • Cost tracking                      ││
-│  │ • Registry discovery │  │ • Logging & monitoring               ││
-│  └──────────────────────┘  └──────────────────────────────────────┘│
+┌──────────────────────────────────────────────────────────────────────┐
+│             Control Plane (Orchestration & Management)               │
+├──────────────────────────────────────────────────────────────────────┤
+│ Backstage (3000) - Developer Portal                                 │
+│ ├─ Agent Registry UI                                                │
+│ ├─ Workflow Registry                                                │
+│ ├─ MCP Server Registry                                              │
+│ └─ System Monitoring Dashboards                                     │
 │                                                                      │
-│  ┌───────────────────────────────────────────────────────────────┐ │
-│  │             Kafka (Durable Event Streaming)                  │ │
-│  │  • Agent lifecycle events                                     │ │
-│  │  • Workflow state changes                                     │ │
-│  │  • Audit log                                                  │ │
-│  └───────────────────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────────────────────────────┐
-│                    PERSISTENCE & INFRASTRUCTURE                      │
-│  ┌─────────────┐  ┌──────────┐  ┌────────────────┐  ┌─────────────┐│
-│  │ PostgreSQL  │  │  Redis   │  │     MinIO      │  │   Vault    ││
-│  │             │  │          │  │                │  │            ││
-│  │ Metadata    │  │ Cache    │  │ File Storage   │  │ Secrets    ││
-│  │ Audit logs  │  │ Sessions │  │ Documents      │  │ Rotation   ││
-│  │ Workflows   │  │ Queues   │  │ Artifacts      │  │ Keys       ││
-│  └─────────────┘  └──────────┘  └────────────────┘  └─────────────┘│
-└─────────────────────────────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────────────────────────────┐
-│                    OBSERVABILITY STACK                               │
-│  ┌─────────────────────────────────────────────────────────────────┐│
-│  │  OpenTelemetry (OTel)                                          ││
-│  │  • Traces → Jaeger                                              ││
-│  │  • Metrics → Prometheus                                         ││
-│  │  • Logs (Structured) → Stdout/Loki                              ││
-│  │  • LLM Observability → Langfuse                                 ││
-│  └─────────────────────────────────────────────────────────────────┘│
-└─────────────────────────────────────────────────────────────────────┘
+│ Vault (8200) - Secrets Management                                   │
+│ ├─ API keys & credentials                                           │
+│ ├─ LLM provider secrets                                             │
+│ └─ Database passwords                                               │
+└──────────────────────────────────────────────────────────────────────┘
 ```
+
+### System Principles
+
+**Core Design Principles:**
+
+1. **Async-First Design** — All I/O operations are non-blocking
+2. **Type Safety** — 100% type hints, mypy strict mode
+3. **Observability** — Logging, tracing, metrics everywhere
+4. **Modularity** — Clear service boundaries, API-based communication
+5. **Provider Agnostic** — LiteLLM for all LLM access
+6. **Twelve-Factor App** — Environment-based configuration
+7. **Production Ready** — Health checks, graceful shutdown, error handling
 
 ---
 
 ## Architectural Layers
 
-### 1. Control Plane
-**Purpose**: Discovery, monitoring, and management of agents, workflows, and tools.
+### 1. API Layer (Presentation & Interface)
 
-**Components**:
-- **Backstage**: Developer portal UI and plugin ecosystem
-- **Agent Registry**: Catalog of agents with metadata, health, versioning
-- **MCP Registry**: Catalog of MCP servers and tools with schemas
-- **Workflow Registry**: Definition and monitoring of Temporal workflows
+**Purpose:** HTTP interfaces for system access and control
 
-**Communication**: REST APIs, OpenAPI specs, event subscriptions
+**Current Services:**
+- **Platform API** (Port 7000)
+  - Core infrastructure endpoints
+  - Health checks (liveness/readiness)
+  - Metrics export
+  - OpenAPI documentation
+  
+- **Agent Registry** (Port 8003)
+  - Agent registration & discovery
+  - Version management
+  - Search & filtering
+  - Health status tracking
 
-**Database**: PostgreSQL (agent metadata, workflow definitions, audit logs)
+**Key Characteristics:**
+- FastAPI for high performance
+- Pydantic for request/response validation
+- OpenAPI documentation auto-generated
+- Comprehensive error handling
+- JWT authentication ready
 
----
+### 2. Service Layer (Business Logic)
 
-### 2. Data Plane
-**Purpose**: Execute agents and orchestrate workflows.
+**Purpose:** Core business operations and data management
 
-**Components**:
-- **Agent Runtime**:
-  - Runs LangGraph state machines
-  - Manages agent lifecycle (create, run, stop, delete)
-  - Routes requests to agents
-  - Handles streaming responses (SSE, WebSocket)
-  - Invokes tools through MCP Gateway
+**Current Services:**
+- **Agent Registry Service**
+  - Agent lifecycle management
+  - Metadata persistence
+  - Search & discovery logic
+  - Health monitoring
 
-- **Workflow Engine**:
-  - Temporal client and worker pools
-  - Executes workflows (durable, fault-tolerant)
-  - Manages activities and compensation
-  - Handles long-running agent invocations
-  - Provides replay and history
+**Future Services:**
+- MCP Registry Service (Tool discovery)
+- Workflow Registry Service (Workflow management)
+- Agent Runtime (Agent execution)
+- Workflow Engine (Temporal integration)
 
-**Communication**: HTTP/REST, JSON-RPC, gRPC (Temporal)
+### 3. Gateway Layer (Integration & Routing)
 
-**Database**: PostgreSQL (agent state, execution logs)
+**Purpose:** External service integration and protocol bridging
 
-**Cache**: Redis (session state, temp data)
+**Current Services:**
+- **LiteLLM Proxy** (Port 8001)
+  - All LLM access
+  - Provider abstraction
+  - Cost tracking
+  - Fallback strategy
 
----
+- **MCP Gateway** (Port 8002)
+  - Tool routing
+  - Schema discovery
+  - Error handling
 
-### 3. Gateways & Brokers
+### 4. Data Layer (Persistence & Caching)
 
-**MCP Gateway**:
-- Routes tool invocation requests from agents
-- Discovers MCP servers dynamically
-- Validates tool schemas
-- Handles authentication/authorization per tool
-- Rate-limits and monitors tool usage
+**Purpose:** Durable data storage and high-speed access
 
-**LiteLLM Proxy**:
-- Single entrypoint for all LLM calls
-- Routes to configured providers (OpenAI, Claude, Gemini, etc.)
-- Implements fallback strategies
-- Tracks costs and usage
-- Logs all calls for audit and observability
+**Components:**
 
-**Kafka**:
-- Durable event stream for critical events
-- Agent lifecycle events (created, registered, unregistered, deleted)
-- Workflow state changes (started, completed, failed)
-- Audit log entries
-- Not used for request/response (use HTTP for that)
+**PostgreSQL**
+- All structured data
+- ACID guarantees
+- pgvector for embeddings
+- Connection pooling
 
----
+**Redis**
+- Session state
+- Query caching
+- Rate limiting
+- LRU eviction
 
-### 4. Persistence Layer
+**MinIO**
+- Agent artifacts
+- Conversation histories
+- Model checkpoints
+- S3-compatible API
 
-**PostgreSQL**:
-- Agent metadata and versioning
-- Workflow definitions and execution history
-- Audit logs
-- User and RBAC data
-- MCP server registry
-- Configuration
+**Kafka**
+- Event streaming
+- KRaft mode
+- Pub/Sub pattern
+- Durable persistence
 
-**Redis**:
-- Session tokens and authentication state
-- Cached query results
-- Rate-limit counters
-- Pub/Sub for real-time updates
-- Temporary workflow state
-
-**MinIO**:
-- Agent code and artifacts
-- Uploaded documents
-- Generated reports and exports
-- Long-term storage (S3-compatible)
-
-**Vault**:
-- Secret rotation
-- API keys and credentials
-- SPIFFE/SPIRE certificates
-- Encryption keys
+**Temporal**
+- Workflow state
+- Execution history
+- Compensation logic
+- Retry policies
 
 ---
 
-### 5. Observability
+## Core Services
 
-**OpenTelemetry**:
-- Instrument all services for tracing and metrics
-- Propagate trace context across services
-- Standard SDK for Python
+### Platform API Service
 
-**Jaeger**:
-- Receives traces from OTel exporters
-- Distributed tracing visualization
-- Dependency graph
-- Performance analysis
+**Location:** services/platform/api/  
+**Port:** 7000  
+**Technology:** FastAPI + Python 3.11  
+**Purpose:** Foundation API infrastructure
 
-**Prometheus**:
-- Scrapes /metrics endpoints from all services
-- Time-series metrics storage
-- Alerting via AlertManager
+**Key Features:**
+- 100% type-safe (mypy strict)
+- OpenTelemetry integration
+- Structured JSON logging
+- Prometheus metrics
+- Error handling middleware
+- Correlation ID tracking
 
-**Grafana**:
-- Visualize Prometheus metrics
-- Custom dashboards per service
-- Alert visualization
+### Agent Registry Service
 
-**Langfuse**:
-- LLM call observability
-- Token counting and costs
-- Prompt versioning
-- User feedback integration
+**Location:** services/platform/agent-registry/  
+**Port:** 8003  
+**Technology:** FastAPI + SQLAlchemy + PostgreSQL  
+**Purpose:** Agent discovery and lifecycle management
 
-**Structured Logging**:
-- JSON logs from all services
-- Centralized to stdout (picked up by container logs)
-- Optional: Ship to ELK/Loki for long-term storage
+**Endpoints:** 12+ REST endpoints for:
+- Registration
+- Discovery
+- Search (advanced, by tag, by capability)
+- Version management
+- Health status
+- Metadata updates
 
----
-
-## Communication Patterns
-
-### Synchronous (Request/Response)
-
-**HTTP REST**:
-- Frontend ↔ API
-- Service-to-service calls
-- Agent invocation
-- Tool schema queries
-- Health checks
-
-**JSON-RPC**:
-- Complex multi-step flows
-- Batch operations
-- Advanced request handling
-
-**SSE / WebSocket**:
-- Agent response streaming
-- Real-time updates
-- WebSocket for persistent connections
+**Database Schema:**
+- agents table (20+ columns)
+- agent_versions table (version history)
+- GIN indexes for array searches
+- Optimized for common queries
 
 ---
 
-### Asynchronous (Fire-and-Forget)
+## Infrastructure & Data Layer
 
-**Kafka**:
-- Only for durable events that must survive outages
-- Examples:
-  - Agent created/registered/deleted
-  - Workflow started/completed
-  - Audit log entries
-  - Error events that require investigation
+### PostgreSQL Database
 
-**Do NOT use Kafka for**:
-- Request/response
-- Tool invocation
-- LLM calls
-- Time-sensitive operations
+- Version 16 (Alpine)
+- pgvector extension
+- Pool: 10 + 5 overflow
+- Databases: agent_platform, backstage, temporal, litellm, langfuse
 
----
+### Redis Cache
 
-## Data Flow Examples
+- Version 7 (Alpine)
+- Max Memory: 512MB
+- LRU eviction policy
+- AOF persistence
 
-### Agent Invocation Flow
+### Kafka Event Streaming
 
-```
-Client
-  ↓
-  [HTTP POST /agents/{id}/invoke]
-  ↓
-Agent Runtime
-  ↓ (invoke LangGraph)
-  ├→ Need LLM? → LiteLLM Proxy → Provider
-  │                     ↓ (log all calls)
-  │              Langfuse (observability)
-  │
-  ├→ Need tool? → MCP Gateway
-  │                  ↓ (resolve schema)
-  │               MCP Server
-  │                  ↓
-  │               Tool Result
-  │                  ↓
-  │              Back to agent
-  │
-  ├→ Each step → Trace span to Jaeger
-  │              Metrics to Prometheus
-  │
-  └→ Agent completes
-      ↓
-      [HTTP Response]
-      ↓
-    Client
-```
-
-### Workflow Execution Flow
-
-```
-Workflow Start Request
-  ↓
-Workflow Engine (Temporal Client)
-  ↓ (submit workflow)
-Temporal Server
-  ↓ (persist execution)
-PostgreSQL
-  ↓
-Worker (Activity Execution)
-  ├→ Call Agent Runtime
-  │  ├→ LLM Call
-  │  └→ Tool Invocation
-  ├→ Persist activity result
-  └→ Emit event
-      ↓
-    Kafka (audit)
-    ↓
-    Event subscribers
-      ↓
-    UI updates (WebSocket)
-```
-
-### Tool Invocation Flow
-
-```
-Agent
-  ├─ "I need to use the calendar tool"
-  │
-Agent Runtime
-  ├─ "What's the schema for calendar?"
-  │
-MCP Gateway
-  ├─ Query MCP Registry: calendar tools
-  │  ↓
-  │  PostgreSQL (cached schemas)
-  │
-  ├─ Authorization check (JWT)
-  │
-  ├─ Route to MCP Server (HTTP/SSE)
-  │  ↓
-  │  MCP Server (external)
-  │    └─ Calendar API
-  │      ↓
-  │      Result
-  │
-  ├─ Return tool result
-  │
-Agent Runtime
-  ├─ Pass result to agent
-```
+- KRaft mode (no Zookeeper)
+- 3 partitions default
+- Topics: agent.lifecycle, workflow.*, audit.log
 
 ---
 
-## Deployment Patterns
+## Observability Stack
 
-### Local Development (Docker Compose)
+### Logging
 
-```yaml
-# Start with core (8GB Mac compatible)
-docker compose --profile core up
-# PostgreSQL, Redis, MinIO
+- Structured JSON via platform-sdk
+- All services → stdout
+- Correlation IDs for tracing
+- Log levels: DEBUG, INFO, WARNING, ERROR, CRITICAL
 
-# Add platform services
-docker compose --profile platform up
-# Vault, Auth services
+### Metrics
 
-# Add observability
-docker compose --profile observability up
-# Prometheus, Grafana, Jaeger, Langfuse
+- Prometheus collection
+- Service-level metrics
+- Database metrics
+- Cache hit rates
+- LLM token tracking
 
-# Add gateways
-docker compose --profile gateways up
-# LiteLLM Proxy, MCP Gateway
-```
+### Tracing
 
-All services use environment variables from `.env`. No external config servers or complex setup.
-
-### Kubernetes Deployment
-
-```bash
-# Same application code, same configuration mechanism
-# Uses ConfigMap + Secrets instead of .env
-helm install agent-platform ./infrastructure/helm/ \
-  --namespace production \
-  --values infrastructure/helm/values-production.yaml
-```
-
-**Key differences**:
-- ConfigMaps for non-secret config
-- Secrets for sensitive data
-- HorizontalPodAutoscaler for scaling
-- ServiceMonitor for Prometheus discovery
-- Ingress for external routing
-- Pod anti-affinity for distribution
-- Resource limits and requests
-
-**No code changes between Docker Compose and Kubernetes.**
-
----
-
-## Service Dependencies
-
-```
-backstage
-  ├─ postgres (metadata)
-  └─ agent-registry (plugins)
-
-agent-runtime
-  ├─ postgres (agent state)
-  ├─ redis (caching)
-  ├─ litellm-proxy (LLM calls)
-  └─ mcp-gateway (tool invocation)
-
-workflow-engine
-  ├─ postgres (state)
-  ├─ redis (queues)
-  └─ temporal (workflow server)
-
-agent-registry
-  ├─ postgres (metadata)
-  └─ redis (cache)
-
-mcp-registry
-  ├─ postgres (metadata)
-  └─ redis (cache)
-
-mcp-gateway
-  ├─ mcp-registry (schema lookup)
-  └─ vault (credentials)
-
-litellm-proxy
-  ├─ postgres (logging)
-  └─ redis (cache)
-
-postgres: bootstrap all services
-redis: all services cache
-vault: all services for secrets
-minio: object storage (agents, documents)
-jaeger: all services send traces
-prometheus: all services expose metrics
-kafka: event subscribers
-```
+- OpenTelemetry → Jaeger
+- Span hierarchy
+- Service name tags
+- Configurable sampling
 
 ---
 
 ## Security Architecture
 
-```
-Public Layer (DMZ)
-  ↓ (HTTPS, TLS 1.3)
-  
-API Gateway / Ingress
-  ├─ Rate limiting
-  ├─ Request validation
-  └─ Initial auth (JWT)
-  
-  ↓
-  
-Application Layer
-  ├─ JWT validation (every request)
-  ├─ RBAC middleware
-  ├─ Request/response logging (no PII)
-  └─ Service-to-service mTLS (SPIFFE/SPIRE in prod)
-  
-  ↓
-  
-Data Layer
-  ├─ PostgreSQL (SSL connection)
-  ├─ Redis (auth + SSL)
-  ├─ MinIO (auth + SSL)
-  └─ Secrets via Vault
-```
+### Authentication & Authorization
 
-**Authentication**:
-- Public API: JWT tokens (exp, sub, permissions)
-- Service-to-service: mTLS (Kubernetes), API keys (Docker Compose)
-- MCP tool access: OAuth2 or API keys (per-tool in MCP Registry)
+- JWT tokens in Authorization header
+- Token validation via middleware
+- Configurable expiration (default: 24h)
+- Claims-based authorization
 
-**Secrets**:
-- Never in source code
-- Never in environment variables (use Vault)
-- Vault handles rotation automatically
-- SPIFFE/SPIRE for certificate management
+### Data Protection
+
+- TLS 1.3 for all external APIs
+- Vault for secrets
+- Encrypted volumes
+- PII compliance
 
 ---
 
-## Scaling Considerations
+## Deployment Patterns
 
-### Horizontal Scaling
+### Local Development
 
-All services are stateless (or store state in shared services):
-- Agent Runtime: Stateless, scales horizontally
-- Workflow Engine: Stateless, scales with Temporal
-- Registries: Stateless, queries shared PostgreSQL
-- Gateways: Stateless, routes to shared backends
+```bash
+docker compose --profile platform up -d
+```
 
-**Load balancing**: Use Kubernetes Service DNS or external load balancer.
+**Profiles:**
+- core (750MB)
+- platform (2.6GB) ← RECOMMENDED
+- observability (complete)
+- gateways (all services)
 
-### Vertical Scaling
+### Kubernetes
 
-For development, request specific resources in Helm values:
-
-```yaml
-resources:
-  requests:
-    memory: "256Mi"
-    cpu: "250m"
-  limits:
-    memory: "512Mi"
-    cpu: "500m"
+```bash
+helm install agent-platform ./infrastructure/helm/ \
+  --namespace production \
+  --values values-production.yaml
 ```
 
 ---
 
-## Monitoring & Alerting
+## Design Decisions
 
-### Key Metrics
+### Why PostgreSQL + SQLAlchemy?
 
-```
-# Service health
-service_up{service="agent-runtime"}
-http_requests_total{service="agent-runtime"}
-http_request_duration_seconds{service="agent-runtime"}
+✅ Strong consistency for agent metadata  
+✅ ACID transactions  
+✅ pgvector for embeddings  
+✅ Mature Python ORM  
 
-# Agent metrics
-agent_invocations_total{agent_id="..."}
-agent_execution_duration_seconds{agent_id="..."}
-agent_errors_total{agent_id="..."}
+### Why LiteLLM Proxy?
 
-# Tool metrics
-tool_invocations_total{tool_id="..."}
-tool_execution_duration_seconds{tool_id="..."}
-tool_errors_total{tool_id="..."}
+✅ Provider abstraction  
+✅ Cost tracking & quotas  
+✅ Fallback strategy  
+✅ Centralized logging  
 
-# LLM metrics
-llm_calls_total{model="gpt-4"}
-llm_tokens_total{model="gpt-4", type="input"}
-llm_errors_total{model="gpt-4"}
+### Why Temporal for Workflows?
 
-# Database metrics
-postgres_connections_active
-postgres_query_duration_seconds
-redis_commands_total
+✅ Durable execution  
+✅ Compensation logic  
+✅ Time-based scheduling  
+✅ Strong consistency  
 
-# Kafka metrics
-kafka_messages_total{topic="agent.events"}
-kafka_consumer_lag{topic="agent.events", group="..."}
-```
+### Why Kafka with KRaft?
 
-### Alerts
-
-Set alerts for:
-- Service down (pod not running)
-- High error rates (>1% of requests)
-- High latency (p99 > threshold)
-- Database connection pool exhaustion
-- PVC usage >80%
-- Kafka consumer lag >5 min
+✅ Event durability  
+✅ Replay capability  
+✅ Topic partitioning  
+✅ KRaft removes Zookeeper  
 
 ---
 
-## Multi-Tenancy (Future)
+## Future Architecture
 
-Current design is single-tenant. For multi-tenancy:
+### Phase 2: Agent Execution & Orchestration
 
-1. Add `tenant_id` to all database tables
-2. Add JWT claim `tenant_id`
-3. Add middleware to validate `tenant_id` matches request
-4. Isolate PostgreSQL data per tenant (or use row-level security)
-5. Isolate Redis data per tenant (prefix keys)
-6. Use Kafka topic partitioning by `tenant_id`
+- **Agent Runtime** — Execute LangGraph agents
+- **Workflow Engine** — Temporal integration
+- **Agent Orchestrator** — Multi-agent coordination
+
+### Phase 3: Control Plane Enhancement
+
+- **Backstage Integration** — Full UI
+- **Notification Service** — Alerts
+- **Audit Service** — Compliance logging
+- **Analytics Service** — Usage analytics
+
+### Phase 4: Advanced Features
+
+- **Prompt Registry** — Versioned prompts
+- **Model Registry** — Fine-tuned models
+- **Dataset Service** — Training data
+- **Evaluation Framework** — Agent testing
+
+### Phase 5: Enterprise Features
+
+- **Multi-tenancy** — Tenant isolation
+- **SAML Integration** — Enterprise SSO
+- **Advanced RBAC** — Fine-grained permissions
+- **Encryption Policies** — Customer-managed keys
 
 ---
 
-## Deployment Checklist
+## Version History
 
-- [ ] All services built as Docker images
-- [ ] Helm charts tested with `helm lint`
-- [ ] Health endpoints responding
-- [ ] Metrics endpoints accessible
-- [ ] Traces flowing to Jaeger
-- [ ] Logs structured and searchable
-- [ ] Database migrations applied
-- [ ] Secrets configured via Vault
-- [ ] Monitoring dashboards created
-- [ ] Alert rules deployed
-- [ ] Load testing passed
-- [ ] Chaos engineering tested
+### v0.1.0 (Current - July 5, 2026)
+
+**Completed:**
+- Platform SDK (13 modules)
+- Platform API Service (9 endpoints)
+- Agent Registry Service (12+ endpoints)
+- Docker Compose stack (22+ services)
+- Full observability (Prometheus, Grafana, Jaeger)
+
+**Status:** Production-ready for core services
+
+### v0.2.0 (Planned - Q3 2026)
+
+**Planned:**
+- Agent Runtime Service
+- Workflow Engine integration
+- MCP Registry Service
+- Backstage integration
+
+### v1.0.0 (Planned - Q4 2026)
+
+**Planned:**
+- Complete feature parity
+- Kubernetes production deployment
+- Enterprise features
+
+---
+
+## How to Update This Document
+
+### When Adding a New Service
+
+1. Add service details to **Core Services** section
+2. Update **Architectural Layers** if introducing new pattern
+3. Add data flow to **Data Flow** section
+4. Document new infrastructure if needed
+5. Update **Version History**
+6. Update `Last Updated` timestamp
+
+### When Changing Infrastructure
+
+1. Update **Infrastructure & Data Layer** section
+2. Update deployment diagrams
+3. Document new scaling patterns
+4. Update **Deployment Patterns**
+5. Update **Version History**
+
+### When Adding New Features
+
+1. Add feature to relevant section
+2. Update **Data Flow** if changed
+3. Document new integration points
+4. Update **Future Architecture** roadmap
+5. Update version timeline
+
+---
+
+**Maintained By:** Engineering Team  
+**Last Updated:** July 5, 2026  
+**Next Review:** August 5, 2026
