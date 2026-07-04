@@ -439,6 +439,34 @@ services:
       - gateways
 
   # ============================================================================
+  # PLATFORM API - Core API Service
+  # ============================================================================
+
+  platform-api:
+    build:
+      context: ./services/platform/api
+      dockerfile: Dockerfile
+    container_name: agent-platform-api
+    hostname: platform-api
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+    ports:
+      - "7000:8000"
+    depends_on:
+      jaeger:
+        condition: service_healthy
+    networks:
+      - agent-network
+    restart: unless-stopped
+    profiles:
+      - platform
+      - observability
+      - gateways
+
+  # ============================================================================
   # CONTROL PLANE - Backstage, Agent Registry, MCP Registry
   # ============================================================================
 
