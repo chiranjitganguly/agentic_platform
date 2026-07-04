@@ -381,8 +381,45 @@ services:
       - gateways
 
   # ============================================================================
-  # GATEWAYS - LiteLLM Proxy, MCP Gateway
+  # GATEWAYS - API Gateway, LiteLLM Proxy, MCP Gateway
   # ============================================================================
+
+  api-gateway:
+    build:
+      context: ./services/gateways/api-gateway
+      dockerfile: Dockerfile
+    container_name: agent-platform-api-gateway
+    hostname: api-gateway
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+      PLATFORM_API_URL: http://platform-api:8000
+      AGENT_REGISTRY_URL: http://agent-registry:8000
+      LITELLM_PROXY_URL: http://litellm-proxy:8000
+      MCP_GATEWAY_URL: http://mcp-gateway:8000
+    ports:
+      - "6000:6000"
+    depends_on:
+      platform-api:
+        condition: service_healthy
+      agent-registry:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
+    networks:
+      - agent-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6000/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    profiles:
+      - gateways
 
   litellm-proxy:
     image: ghcr.io/berriai/litellm:main
