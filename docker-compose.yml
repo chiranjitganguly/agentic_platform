@@ -1,0 +1,391 @@
+version: "3.9"
+
+services:
+  # ============================================================================
+  # CORE INFRASTRUCTURE - PostgreSQL, Redis, MinIO
+  # ============================================================================
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: agent-platform-postgres
+    environment:
+      POSTGRES_USER: agent_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-password}
+      POSTGRES_DB: agent_platform
+      POSTGRES_INITDB_ARGS: "-c max_connections=200"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agent-network
+    profiles:
+      - core
+      - platform
+      - observability
+      - gateways
+
+  redis:
+    image: redis:7-alpine
+    container_name: agent-platform-redis
+    command: redis-server --requirepass ${REDIS_PASSWORD:-dev-password} --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agent-network
+    profiles:
+      - core
+      - platform
+      - observability
+      - gateways
+
+  minio:
+    image: minio/minio:latest
+    container_name: agent-platform-minio
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-dev-password}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agent-network
+    profiles:
+      - core
+      - platform
+      - observability
+      - gateways
+
+  # ============================================================================
+  # PLATFORM SERVICES - Auth, Secrets, Config
+  # ============================================================================
+
+  vault:
+    image: vault:latest
+    container_name: agent-platform-vault
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: dev-token
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    ports:
+      - "8200:8200"
+    cap_add:
+      - IPC_LOCK
+    networks:
+      - agent-network
+    profiles:
+      - platform
+      - observability
+      - gateways
+
+  # ============================================================================
+  # OBSERVABILITY STACK - Prometheus, Grafana, Jaeger, Langfuse
+  # ============================================================================
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: agent-platform-prometheus
+    volumes:
+      - ./infrastructure/observability/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.console.libraries=/etc/prometheus/console_libraries"
+      - "--web.console.templates=/etc/prometheus/consoles"
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9090"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agent-network
+    profiles:
+      - observability
+      - gateways
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: agent-platform-grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_INSTALL_PLUGINS: grafana-piechart-panel
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infrastructure/observability/grafana/dashboards:/etc/grafana/provisioning/dashboards
+      - ./infrastructure/observability/grafana/datasources:/etc/grafana/provisioning/datasources
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agent-network
+    profiles:
+      - observability
+      - gateways
+
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: agent-platform-jaeger
+    environment:
+      COLLECTOR_ZIPKIN_HTTP_PORT: "9411"
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "6831:6831/udp"
+      - "6832:6832/udp"
+      - "5778:5778"
+      - "16686:16686"
+      - "14268:14268"
+      - "14250:14250"
+      - "9411:9411"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:16686/api/services"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agent-network
+    profiles:
+      - observability
+      - gateways
+
+  langfuse:
+    image: ghcr.io/langfuse/langfuse:latest
+    container_name: agent-platform-langfuse
+    environment:
+      DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/langfuse
+      NEXTAUTH_SECRET: ${LANGFUSE_SECRET:-dev-secret-change-in-production}
+      NEXTAUTH_URL: http://localhost:3002
+      NODE_ENV: production
+    ports:
+      - "3002:3000"
+    depends_on:
+      - postgres
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/public/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agent-network
+    profiles:
+      - observability
+      - gateways
+
+  # ============================================================================
+  # GATEWAYS - LiteLLM, MCP Gateway
+  # ============================================================================
+
+  litellm-proxy:
+    image: ghcr.io/berriai/litellm:main
+    container_name: agent-platform-litellm-proxy
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-dev-key}
+      LITELLM_LOG: "true"
+      LITELLM_DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/litellm
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    ports:
+      - "8001:8000"
+      - "4000:4000"
+    depends_on:
+      - postgres
+      - jaeger
+    networks:
+      - agent-network
+    profiles:
+      - gateways
+
+  mcp-gateway:
+    build:
+      context: ./services/gateways/mcp-gateway
+      dockerfile: Dockerfile
+    container_name: agent-platform-mcp-gateway
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      PROMETHEUS_PORT: "8080"
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+    ports:
+      - "8002:8000"
+    depends_on:
+      - jaeger
+      - postgres
+    networks:
+      - agent-network
+    profiles:
+      - gateways
+
+  # ============================================================================
+  # CONTROL PLANE - Backstage, Registry APIs
+  # ============================================================================
+
+  backstage:
+    build:
+      context: ./services/control-plane/backstage
+      dockerfile: Dockerfile
+    container_name: agent-platform-backstage
+    environment:
+      NODE_ENV: development
+      BACKSTAGE_BASE_URL: http://localhost:3000
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: agent_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-password}
+      POSTGRES_DB: backstage
+    ports:
+      - "3000:3000"
+    depends_on:
+      - postgres
+    networks:
+      - agent-network
+    profiles:
+      - platform
+      - observability
+      - gateways
+
+  agent-registry:
+    build:
+      context: ./services/control-plane/agent-registry
+      dockerfile: Dockerfile
+    container_name: agent-platform-agent-registry
+    environment:
+      DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
+      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+    ports:
+      - "8003:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
+    networks:
+      - agent-network
+    profiles:
+      - platform
+      - observability
+      - gateways
+
+  mcp-registry:
+    build:
+      context: ./services/control-plane/mcp-registry
+      dockerfile: Dockerfile
+    container_name: agent-platform-mcp-registry
+    environment:
+      DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
+      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+    ports:
+      - "8004:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
+    networks:
+      - agent-network
+    profiles:
+      - platform
+      - observability
+      - gateways
+
+  # ============================================================================
+  # DATA PLANE - Agent Runtime, Workflow Engine
+  # ============================================================================
+
+  agent-runtime:
+    build:
+      context: ./services/data-plane/agent-runtime
+      dockerfile: Dockerfile
+    container_name: agent-platform-agent-runtime
+    environment:
+      DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
+      REDIS_URL: redis://:${REDIS_PASSWORD:-dev-password}@redis:6379
+      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+      LITELLM_PROXY_URL: http://litellm-proxy:8000
+      MCP_GATEWAY_URL: http://mcp-gateway:8000
+    ports:
+      - "8005:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
+    networks:
+      - agent-network
+    profiles:
+      - gateways
+
+  workflow-engine:
+    build:
+      context: ./services/data-plane/workflow-engine
+      dockerfile: Dockerfile
+    container_name: agent-platform-workflow-engine
+    environment:
+      DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
+      REDIS_URL: redis://:${REDIS_PASSWORD:-dev-password}@redis:6379
+      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+    ports:
+      - "8006:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
+    networks:
+      - agent-network
+    profiles:
+      - gateways
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  agent-network:
+    driver: bridge

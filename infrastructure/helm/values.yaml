@@ -1,0 +1,189 @@
+# Default values for agent-platform
+# This is a YAML-formatted file.
+
+replicaCount: 2
+
+image:
+  registry: ghcr.io
+  pullPolicy: IfNotPresent
+  tag: "latest"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8000"
+  prometheus.io/path: "/metrics"
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+
+securityContext:
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+
+services:
+  agentRuntime:
+    enabled: true
+    replicaCount: 2
+    port: 8000
+    resources:
+      requests:
+        memory: "256Mi"
+        cpu: "250m"
+      limits:
+        memory: "512Mi"
+        cpu: "500m"
+
+  workflowEngine:
+    enabled: true
+    replicaCount: 2
+    port: 8000
+    resources:
+      requests:
+        memory: "256Mi"
+        cpu: "250m"
+      limits:
+        memory: "512Mi"
+        cpu: "500m"
+
+  agentRegistry:
+    enabled: true
+    replicaCount: 2
+    port: 8000
+    resources:
+      requests:
+        memory: "128Mi"
+        cpu: "100m"
+      limits:
+        memory: "256Mi"
+        cpu: "200m"
+
+  mcpRegistry:
+    enabled: true
+    replicaCount: 2
+    port: 8000
+    resources:
+      requests:
+        memory: "128Mi"
+        cpu: "100m"
+      limits:
+        memory: "256Mi"
+        cpu: "200m"
+
+  mcpGateway:
+    enabled: true
+    replicaCount: 2
+    port: 8000
+    resources:
+      requests:
+        memory: "256Mi"
+        cpu: "250m"
+      limits:
+        memory: "512Mi"
+        cpu: "500m"
+
+postgresql:
+  enabled: true
+  auth:
+    username: agent_user
+    password: ""
+    database: agent_platform
+  primary:
+    persistence:
+      enabled: true
+      size: 10Gi
+
+redis:
+  enabled: true
+  auth:
+    enabled: true
+    password: ""
+  replica:
+    replicaCount: 2
+  persistence:
+    enabled: true
+    size: 2Gi
+
+minio:
+  enabled: true
+  auth:
+    rootUser: minioadmin
+    rootPassword: ""
+  persistence:
+    enabled: true
+    size: 50Gi
+  mode: distributed
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: api.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: agent-platform-tls
+      hosts:
+        - api.example.com
+
+monitoring:
+  enabled: true
+  prometheus:
+    enabled: true
+    interval: 30s
+  grafana:
+    enabled: true
+
+logging:
+  enabled: true
+  level: INFO
+
+observability:
+  otel:
+    enabled: true
+    endpoint: jaeger-collector:4317
+  jaeger:
+    enabled: true
+  prometheus:
+    enabled: true
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - agent-platform
+          topologyKey: kubernetes.io/hostname

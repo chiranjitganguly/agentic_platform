@@ -1,0 +1,52 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: local
+    environment: development
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - localhost:9090
+
+  - job_name: agent-runtime
+    static_configs:
+      - targets:
+          - agent-runtime:8000
+    metrics_path: /metrics
+
+  - job_name: workflow-engine
+    static_configs:
+      - targets:
+          - workflow-engine:8000
+    metrics_path: /metrics
+
+  - job_name: agent-registry
+    static_configs:
+      - targets:
+          - agent-registry:8000
+    metrics_path: /metrics
+
+  - job_name: mcp-registry
+    static_configs:
+      - targets:
+          - mcp-registry:8000
+    metrics_path: /metrics
+
+  - job_name: mcp-gateway
+    static_configs:
+      - targets:
+          - mcp-gateway:8000
+    metrics_path: /metrics
+
+  - job_name: postgres
+    static_configs:
+      - targets:
+          - localhost:5432
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []

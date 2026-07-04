@@ -1,0 +1,30 @@
+apiVersion: v2
+name: agent-platform
+description: Enterprise-grade AI Agent Platform
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - agents
+  - langgraph
+  - orchestration
+  - kubernetes
+maintainers:
+  - name: Chiranjit Ganguly
+    email: chiranjitaws11@gmail.com
+home: https://github.com/chiranjitaws11/agent-platform
+sources:
+  - https://github.com/chiranjitaws11/agent-platform
+dependencies:
+  - name: postgresql
+    version: "13.x.x"
+    repository: https://charts.bitnami.com/bitnami
+    condition: postgresql.enabled
+  - name: redis
+    version: "18.x.x"
+    repository: https://charts.bitnami.com/bitnami
+    condition: redis.enabled
+  - name: minio
+    version: "12.x.x"
+    repository: https://charts.bitnami.com/bitnami
+    condition: minio.enabled
