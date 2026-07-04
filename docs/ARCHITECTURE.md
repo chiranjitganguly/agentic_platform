@@ -3,8 +3,8 @@
 Comprehensive documentation of the system design, components, interactions, and deployment patterns for the Enterprise Agent Platform.
 
 **Last Updated:** July 5, 2026  
-**Version:** 0.1.0  
-**Status:** Production-Ready (Core Services)
+**Version:** 0.2.0  
+**Status:** Production-Ready (Core Services + API Gateway)
 
 ---
 
@@ -33,23 +33,26 @@ Comprehensive documentation of the system design, components, interactions, and 
 │                         Client Applications                         │
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                     │
-│  ┌──────────────────────────┐         ┌──────────────────────────┐ │
-│  │  Platform API (7000)     │ ←────→  │ Agent Registry (8003)   │ │
-│  │  - Health checks         │         │ - Agent discovery       │ │
-│  │  - Metrics               │         │ - Version management    │ │
-│  │  - Status endpoints      │         │ - Health tracking       │ │
-│  └──────────────────────────┘         └──────────────────────────┘ │
-│                 │                              │                   │
-│  ┌──────────────┴──────────────────────────────┴─────────────────┐ │
-│  │           Gateway Layer (Routing & Integration)              │ │
-│  ├─────────────────────────────────────────────────────────────┤ │
-│  │ LiteLLM Proxy (8001)    MCP Gateway (8002)                   │ │
-│  │ - LLM routing           - Tool routing                        │ │
-│  │ - Cost tracking         - Capability discovery               │ │
-│  │ - Fallback strategy     - Schema validation                  │ │
-│  └─────────────────────────────────────────────────────────────┘ │
-│                           │                                       │
-└───────────────────────────┼───────────────────────────────────────┘
+│  ┌──────────────────────────────────────────────────────────────┐  │
+│  │            API Gateway (Port 6000)                           │  │
+│  │  ├─ Universal routing endpoint                               │  │
+│  │  ├─ Rate limiting (1000 req/min per IP)                      │  │
+│  │  ├─ Upstream health checking                                 │  │
+│  │  ├─ Request forwarding with headers                          │  │
+│  │  ├─ Metrics collection                                       │  │
+│  │  └─ OpenTelemetry tracing                                    │  │
+│  └──────────────────────────────────────────────────────────────┘  │
+│                           │                                        │
+│  ┌──────────────┬─────────┴──────────────┬──────────────────────┐  │
+│  │              │                        │                      │  │
+│  ▼              ▼                        ▼                      ▼  │
+│ Platform API  Agent Registry          LiteLLM Proxy       MCP Gateway
+│ (7000)        (8003)                  (8001)              (8002)
+│ - Status      - Discovery             - LLM routing       - Tools
+│ - Health      - Versions              - Cost tracking     - Schemas
+│ - Metrics     - Search                - Fallback          - Discovery
+│                                                                     │
+└─────────────────────────────────────────────────────────────────────┘
                             │
          ┌──────────────────┼──────────────────┐
          │                  │                  │
@@ -210,12 +213,34 @@ Comprehensive documentation of the system design, components, interactions, and 
 
 ## Core Services
 
+### API Gateway Service
+
+**Location:** services/gateways/api-gateway/  
+**Port:** 6000 (ENTRY POINT)  
+**Technology:** FastAPI + Python 3.11  
+**Purpose:** Central routing and orchestration layer
+
+**Key Features:**
+- Universal routing endpoint (`/{path:path}`)
+- Rate limiting (1000 req/min per IP)
+- Upstream health checking
+- Request forwarding with header preservation
+- Metrics collection & OpenTelemetry tracing
+- Timeout handling (configurable per service)
+- Error handling (502, 503, 504)
+
+**Routing Configuration:**
+- `/platform/*` → Platform API (7000)
+- `/agents/*` → Agent Registry (8003)
+- `/llm/*` → LiteLLM Proxy (8001)
+- `/mcp/*` → MCP Gateway (8002)
+
 ### Platform API Service
 
 **Location:** services/platform/api/  
 **Port:** 7000  
 **Technology:** FastAPI + Python 3.11  
-**Purpose:** Foundation API infrastructure
+**Purpose:** Foundation API infrastructure (accessed via Gateway at port 6000)
 
 **Key Features:**
 - 100% type-safe (mypy strict)
@@ -230,7 +255,7 @@ Comprehensive documentation of the system design, components, interactions, and 
 **Location:** services/platform/agent-registry/  
 **Port:** 8003  
 **Technology:** FastAPI + SQLAlchemy + PostgreSQL  
-**Purpose:** Agent discovery and lifecycle management
+**Purpose:** Agent discovery and lifecycle management (accessed via Gateway at port 6000)
 
 **Endpoints:** 12+ REST endpoints for:
 - Registration
@@ -405,7 +430,7 @@ helm install agent-platform ./infrastructure/helm/ \
 
 ## Version History
 
-### v0.1.0 (Current - July 5, 2026)
+### v0.1.0 (July 5, 2026)
 
 **Completed:**
 - Platform SDK (13 modules)
@@ -415,6 +440,18 @@ helm install agent-platform ./infrastructure/helm/ \
 - Full observability (Prometheus, Grafana, Jaeger)
 
 **Status:** Production-ready for core services
+
+### v0.2.0 (Current - July 5, 2026)
+
+**Completed:**
+- API Gateway Service (6000) - central routing layer
+- Universal request routing
+- Rate limiting middleware
+- Upstream health checking
+- Metrics collection
+- OpenTelemetry integration
+
+**Status:** Production-ready with API Gateway
 
 ### v0.2.0 (Planned - Q3 2026)
 

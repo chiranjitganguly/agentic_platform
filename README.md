@@ -26,6 +26,7 @@ Enterprise Agent Platform is a complete system for managing AI agents at scale w
 
 | Service | Purpose | Port | Status |
 |---------|---------|------|--------|
+| **API Gateway** | Central routing layer | 6000 | ✅ Complete |
 | **Platform API** | Core API infrastructure | 7000 | ✅ Complete |
 | **Agent Registry** | Agent discovery & management | 8003 | ✅ Complete |
 | **Platform SDK** | Shared libraries & utilities | — | ✅ Complete |
@@ -114,13 +115,15 @@ docker compose ps
 # Check all services
 docker compose ps
 
-# Health checks
-curl http://localhost:8000/health/live   # Platform API
+# Health checks (via API Gateway - single entry point)
+curl http://localhost:6000/health/ready
+
+# Or check individual services
+curl http://localhost:7000/health/live   # Platform API
 curl http://localhost:8003/health/live   # Agent Registry
 
-# View documentation
-open http://localhost:8000/docs           # Platform API
-open http://localhost:8003/docs           # Agent Registry
+# View gateway documentation
+open http://localhost:6000/gateway/docs   # API Gateway Swagger UI
 ```
 
 ### 5. Access UIs
@@ -198,23 +201,31 @@ MinIO:              http://localhost:9001
 
 ### Service Layers
 
+**Entry Point** (API Gateway - Port 6000)
+- Universal request routing
+- Rate limiting (1000 req/min per IP)
+- Upstream health checking
+- Metrics collection
+- OpenTelemetry integration
+- Central access control point
+
 **API Layer** (Platform API - Port 7000)
-- FastAPI application
+- FastAPI application (accessed via Gateway)
 - Health checks & metrics
 - JWT authentication ready
 - OpenTelemetry tracing
 - Structured logging
 
 **Discovery Layer** (Agent Registry - Port 8003)
-- Agent registration & discovery
+- Agent registration & discovery (accessed via Gateway)
 - Full-text search
 - Versioning & health tracking
 - Ownership management
 - Tag-based organization
 
 **Gateway Layer**
-- LiteLLM Proxy (8001) - All LLM access
-- MCP Gateway (8002) - Tool routing
+- LiteLLM Proxy (8001) - All LLM access (routed via API Gateway)
+- MCP Gateway (8002) - Tool routing (routed via API Gateway)
 
 **Data Layer**
 - PostgreSQL - Primary database
@@ -227,6 +238,103 @@ MinIO:              http://localhost:9001
 - Grafana - Dashboards
 - Jaeger - Tracing
 - Langfuse - LLM monitoring
+
+---
+
+## 🚪 API Gateway Service
+
+### Overview
+
+Central routing and orchestration layer that acts as the single entry point for all platform requests. Routes requests to appropriate backend services based on path prefixes.
+
+**Location:** `services/gateways/api-gateway/`  
+**Port:** 6000 (PRIMARY ENTRY POINT)  
+**Type:** FastAPI application  
+**Language:** Python 3.11  
+
+### Routing
+
+All requests route through the gateway using path prefixes:
+
+```
+http://localhost:6000/platform/*  →  Platform API (7000)
+http://localhost:6000/agents/*    →  Agent Registry (8003)
+http://localhost:6000/llm/*       →  LiteLLM Proxy (8001)
+http://localhost:6000/mcp/*       →  MCP Gateway (8002)
+```
+
+### Gateway Endpoints
+
+```
+GET  /health/live              Liveness probe
+GET  /health/ready             Readiness (checks all upstreams)
+GET  /gateway/health/live      Gateway-specific liveness
+GET  /gateway/health/ready     Gateway-specific readiness
+GET  /gateway/routes           List configured routes
+GET  /metrics                  Prometheus metrics
+```
+
+### Features
+
+✅ **Universal Routing** — Accept requests at `/{path:path}` and route based on prefix  
+✅ **Rate Limiting** — 1000 requests per minute per IP  
+✅ **Health Checking** — Monitors all upstream services  
+✅ **Request Forwarding** — Preserves method, body, headers  
+✅ **X-Forwarded Headers** — Adds X-Forwarded-For, X-Forwarded-Proto, X-Forwarded-Host  
+✅ **Error Handling** — 502 Bad Gateway, 503 Unavailable, 504 Timeout  
+✅ **Metrics Collection** — Tracks requests, duration, errors by route  
+✅ **OpenTelemetry Integration** — Full distributed tracing to Jaeger  
+
+### Example Usage
+
+**Register Agent (through gateway):**
+```bash
+curl -X POST http://localhost:6000/agents/register \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "my-agent",
+    "description": "My agent",
+    "owner_id": "user-1",
+    "owner_name": "User",
+    "owner_email": "user@example.com",
+    "capabilities": ["chat"],
+    "tags": ["demo"]
+  }'
+```
+
+**Discover Agent (through gateway):**
+```bash
+curl http://localhost:6000/agents/discover/by-name/my-agent
+```
+
+**Check All Services Health:**
+```bash
+curl http://localhost:6000/health/ready
+# Response:
+# {
+#   "status": "healthy",
+#   "message": "All services ready",
+#   "checks": {
+#     "gateway": true,
+#     "platform-api": true,
+#     "agent-registry": true,
+#     "litellm-proxy": true,
+#     "mcp-gateway": true
+#   }
+# }
+```
+
+### Configuration
+
+Via environment variables (docker-compose):
+
+```
+PLATFORM_API_URL=http://platform-api:8000
+AGENT_REGISTRY_URL=http://agent-registry:8000
+LITELLM_PROXY_URL=http://litellm-proxy:8000
+MCP_GATEWAY_URL=http://mcp-gateway:8000
+OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+```
 
 ---
 
@@ -765,24 +873,25 @@ docker compose --profile gateways up -d
 
 ### Service Ports
 
-| Service | Port | URL |
-|---------|------|-----|
-| Platform API | 7000 | http://localhost:7000/docs |
-| Agent Registry | 8003 | http://localhost:8003/docs |
-| LiteLLM Proxy | 8001 | http://localhost:8001/health |
-| MCP Gateway | 8002 | — |
-| PostgreSQL | 5432 | psql -h localhost -U agent_user |
-| Redis | 6379 | redis-cli -a dev-password |
-| MinIO | 9000-9001 | http://localhost:9001 |
-| Kafka | 9092 | — |
-| Temporal | 7233 | — |
-| Temporal UI | 8080 | http://localhost:8080 |
-| Prometheus | 9090 | http://localhost:9090 |
-| Grafana | 3001 | http://localhost:3001 |
-| Jaeger | 16686 | http://localhost:16686 |
-| Langfuse | 3002 | http://localhost:3002 |
-| Backstage | 3000 | http://localhost:3000 |
-| Vault | 8200 | http://localhost:8200 |
+| Service | Port | URL | Notes |
+|---------|------|-----|-------|
+| **API Gateway** | **6000** | **http://localhost:6000** | **MAIN ENTRY POINT** |
+| Platform API | 7000 | http://localhost:7000/docs | Via Gateway: /platform/* |
+| Agent Registry | 8003 | http://localhost:8003/docs | Via Gateway: /agents/* |
+| LiteLLM Proxy | 8001 | http://localhost:8001/health | Via Gateway: /llm/* |
+| MCP Gateway | 8002 | — | Via Gateway: /mcp/* |
+| PostgreSQL | 5432 | psql -h localhost -U agent_user | — |
+| Redis | 6379 | redis-cli -a dev-password | — |
+| MinIO | 9000-9001 | http://localhost:9001 | — |
+| Kafka | 9092 | — | — |
+| Temporal | 7233 | — | — |
+| Temporal UI | 8080 | http://localhost:8080 | — |
+| Prometheus | 9090 | http://localhost:9090 | — |
+| Grafana | 3001 | http://localhost:3001 | — |
+| Jaeger | 16686 | http://localhost:16686 | — |
+| Langfuse | 3002 | http://localhost:3002 | — |
+| Backstage | 3000 | http://localhost:3000 | — |
+| Vault | 8200 | http://localhost:8200 | — |
 
 ### Management Commands
 
