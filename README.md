@@ -17,7 +17,7 @@ Enterprise-grade, open-source, Kubernetes-ready AI Agent Platform for hosting, o
 
 ### Prerequisites
 
-- Python 3.12+
+- Python 3.11+
 - Docker & OrbStack (or Docker Desktop)
 - uv package manager
 
@@ -123,7 +123,7 @@ Agent_Platform/
 
 ## Key Principles
 
-- ✅ Python 3.12+ with type hints
+- ✅ Python 3.11+ with type hints
 - ✅ AsyncIO-first design
 - ✅ Provider-agnostic (LiteLLM only)
 - ✅ OpenTelemetry everywhere

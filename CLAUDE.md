@@ -20,7 +20,7 @@ All components are containerized and designed for both local Docker Compose deve
 
 ### Core Principles
 
-- Python 3.12+ with `uv` package manager
+- Python 3.11+ with `uv` package manager
 - Twelve-Factor App compliance
 - API-first with FastAPI and Pydantic
 - Event-driven architecture (Kafka for durable events only)
@@ -37,7 +37,7 @@ All components are containerized and designed for both local Docker Compose deve
 
 ### Prerequisites
 
-- Python 3.12+
+- Python 3.11+
 - OrbStack or Docker Desktop
 - `uv` package manager
 - Pre-commit hooks
@@ -203,7 +203,7 @@ pre-commit run --all-files
 
 ### Python
 
-- **Language**: Python 3.12+
+- **Language**: Python 3.11+
 - **Package Manager**: `uv` (declarative in pyproject.toml)
 - **Type Hints**: Mandatory on all functions and class attributes
 - **Linting**: Ruff (format + check)

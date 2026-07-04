@@ -166,7 +166,7 @@ Agent_Platform/
 ## Technologies Included
 
 **Language & Tools**
-- Python 3.12+
+- Python 3.11+
 - uv (package manager)
 - ruff (linter & formatter)
 - mypy (type checker)
@@ -249,7 +249,7 @@ make clean                             # Clean artifacts
 
 ## Design Principles Implemented
 
-✅ Python 3.12+ with type hints mandatory
+✅ Python 3.11+ with type hints mandatory
 ✅ Async-first design throughout
 ✅ Dependency injection pattern
 ✅ Repository pattern for data access

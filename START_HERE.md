@@ -127,7 +127,7 @@ Agent_Platform/
 
 | Decision | Rationale |
 |----------|-----------|
-| **Python 3.12+** | Type hints mandatory, async-first |
+| **Python 3.11+** | Type hints mandatory, async-first |
 | **FastAPI** | Modern, async, auto-generated OpenAPI docs |
 | **LangGraph** | Agent reasoning and state management |
 | **Temporal** | Durable workflows with compensation |
@@ -226,7 +226,7 @@ helm install agent-platform ./infrastructure/helm/ \
 A: Read FOUNDATION_SUMMARY.md, then CLAUDE.md or docs/ARCHITECTURE.md depending on your role.
 
 **Q: What do I need to install?**
-A: Python 3.12+, Docker/OrbStack, uv package manager. Everything else is in the repo.
+A: Python 3.11+, Docker/OrbStack, uv package manager. Everything else is in the repo.
 
 **Q: Can I run this on my Mac?**
 A: Yes! Docker Compose with `--profile core` uses only 2-3GB. Add `--profile observability` for full stack.
