@@ -27,6 +27,7 @@ Enterprise Agent Platform is a complete system for managing AI agents at scale w
 | Service | Purpose | Port | Status |
 |---------|---------|------|--------|
 | **API Gateway** | Central routing layer | 6000 | ✅ Complete |
+| **LiteLLM Service** | Provider-agnostic LLM access | 8001 | ✅ Complete |
 | **Platform API** | Core API infrastructure | 7000 | ✅ Complete |
 | **Agent Registry** | Agent discovery & management | 8003 | ✅ Complete |
 | **Platform SDK** | Shared libraries & utilities | — | ✅ Complete |
@@ -259,7 +260,7 @@ All requests route through the gateway using path prefixes:
 ```
 http://localhost:6000/platform/*  →  Platform API (7000)
 http://localhost:6000/agents/*    →  Agent Registry (8003)
-http://localhost:6000/llm/*       →  LiteLLM Proxy (8001)
+http://localhost:6000/llm/*       →  LiteLLM Service (8001)
 http://localhost:6000/mcp/*       →  MCP Gateway (8002)
 ```
 
@@ -331,9 +332,195 @@ Via environment variables (docker-compose):
 ```
 PLATFORM_API_URL=http://platform-api:8000
 AGENT_REGISTRY_URL=http://agent-registry:8000
-LITELLM_PROXY_URL=http://litellm-proxy:8000
+LITELLM_SERVICE_URL=http://litellm-service:8001
 MCP_GATEWAY_URL=http://mcp-gateway:8000
 OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+```
+
+---
+
+## 🧠 LiteLLM Service
+
+### Overview
+
+Provider-agnostic LLM access with intelligent provider selection, automatic retries, and smart fallback. Centralized gateway for all LLM requests with support for multiple providers.
+
+**Location:** `services/gateways/litellm-service/`  
+**Port:** 8001  
+**Type:** FastAPI application  
+**Language:** Python 3.11  
+
+### Supported Providers
+
+| Provider | Models | Config | Priority | Status |
+|----------|--------|--------|----------|--------|
+| **OpenAI** | gpt-4, gpt-4-turbo, gpt-3.5-turbo | OPENAI_API_KEY | 100 (Primary) | ✅ Active |
+| **Azure OpenAI** | gpt-4, gpt-35-turbo | AZURE_API_KEY, AZURE_API_BASE | 200 | ✅ Active |
+| **Anthropic** | claude-3-opus, sonnet, haiku | ANTHROPIC_API_KEY | 150 | ✅ Active |
+| **Ollama** | llama2, mistral, neural-chat | OLLAMA_BASE_URL | 300 (Local) | ✅ Active |
+| **vLLM** | Meta Llama 2, Mistral | VLLM_BASE_URL | 400 (Local) | ✅ Active |
+
+### Architecture
+
+```
+LiteLLM Service (8001)
+  ├─ Provider Abstraction
+  │  └─ 5 provider implementations
+  ├─ Intelligent Selection
+  │  ├─ Preferred provider
+  │  ├─ Priority-based routing
+  │  └─ Health-aware fallback
+  ├─ Retry Logic
+  │  ├─ Exponential backoff
+  │  ├─ Per-provider config
+  │  └─ Detailed logging
+  ├─ Fallback Strategy
+  │  ├─ Auto-fallback
+  │  ├─ Fallback history
+  │  └─ Health monitoring
+  └─ Observability
+     ├─ Prometheus metrics
+     ├─ OpenTelemetry tracing
+     └─ Structured logging
+```
+
+### Endpoints
+
+```
+POST /v1/chat/completions              Chat completion (OpenAI-compatible)
+POST /v1/embeddings                    Text embeddings
+GET  /v1/models                        List available models
+GET  /v1/providers                     Provider configuration
+GET  /health/live                      Liveness probe
+GET  /health/ready                     Readiness (checks providers)
+GET  /metrics                          Prometheus metrics
+GET  /config                           Current configuration
+```
+
+### Provider Selection Algorithm
+
+1. **Try preferred provider** (if specified and healthy)
+2. **Sort by priority** (lower = higher priority)
+3. **Select first healthy provider** supporting the model
+4. **If enable_fallback=true**: try any remaining healthy provider
+5. **Raise error** if no provider available
+
+### Retry Strategy
+
+```
+Per-provider configuration:
+  max_retries: 3 (configurable)
+  retry_delay: 1.0s (exponential backoff: 1s, 2s, 4s, ...)
+  
+Retries on:
+  - Timeout
+  - Rate limit (429)
+  - Server errors (5xx)
+  
+No retry on:
+  - Authentication failure (401)
+  - Invalid input (400)
+```
+
+### Example Usage
+
+**Chat Completion (through gateway):**
+```bash
+curl -X POST http://localhost:6000/llm/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-4",
+    "messages": [{"role": "user", "content": "Hello"}],
+    "temperature": 0.7,
+    "enable_fallback": true
+  }'
+
+# Response:
+{
+  "content": "Hello! How can I help?",
+  "model": "gpt-4",
+  "provider": "openai",
+  "usage": {
+    "prompt_tokens": 10,
+    "completion_tokens": 15,
+    "total_tokens": 25
+  },
+  "finish_reason": "stop",
+  "provider_fallback_count": 0
+}
+```
+
+**Embeddings:**
+```bash
+curl -X POST http://localhost:6000/llm/v1/embeddings \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "text-embedding-3-small",
+    "text": "Sample text"
+  }'
+```
+
+**List Models:**
+```bash
+curl http://localhost:6000/llm/v1/models
+```
+
+**Provider Info:**
+```bash
+curl http://localhost:6000/llm/v1/providers
+```
+
+### Configuration
+
+Via environment variables (docker-compose):
+
+```
+# Provider Configuration (all optional)
+OPENAI_API_KEY=sk-...
+OPENAI_PRIORITY=100
+
+ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_PRIORITY=150
+
+AZURE_API_KEY=...
+AZURE_API_BASE=https://xxx.openai.azure.com/
+AZURE_PRIORITY=200
+
+OLLAMA_BASE_URL=http://ollama:11434
+OLLAMA_PRIORITY=300
+
+VLLM_BASE_URL=http://vllm:8000
+VLLM_PRIORITY=400
+
+# Global Settings
+DEFAULT_LLM_PROVIDER=openai
+LITELLM_CACHE_ENABLED=true
+LITELLM_LOG_TOKENS=true
+```
+
+### Features
+
+✅ **Provider Abstraction** — Unified interface for all providers  
+✅ **Intelligent Selection** — Priority-based with health awareness  
+✅ **Automatic Retries** — Exponential backoff (1s, 2s, 4s)  
+✅ **Smart Fallback** — Automatic fallback to alternative providers  
+✅ **Health Monitoring** — Continuous health checks on all providers  
+✅ **Metrics Collection** — Request counts, duration, errors, token usage  
+✅ **OpenTelemetry** — Distributed tracing to Jaeger  
+✅ **OpenAI Compatible** — Works with OpenAI SDK and libraries  
+
+### Request Flow
+
+```
+Client (localhost:6000)
+  → POST /llm/v1/chat/completions
+  → API Gateway routes to litellm-service
+  → LiteLLM Service (8001)
+    ├─ Select provider (priority-based)
+    ├─ Retry with exponential backoff
+    └─ Fallback to alternative if needed
+  → Selected Provider (OpenAI, Azure, Anthropic, Ollama, vLLM)
+  → Response with metrics & fallback count
 ```
 
 ---
@@ -876,9 +1063,9 @@ docker compose --profile gateways up -d
 | Service | Port | URL | Notes |
 |---------|------|-----|-------|
 | **API Gateway** | **6000** | **http://localhost:6000** | **MAIN ENTRY POINT** |
+| **LiteLLM Service** | **8001** | **http://localhost:8001/docs** | **LLM Provider Abstraction** |
 | Platform API | 7000 | http://localhost:7000/docs | Via Gateway: /platform/* |
 | Agent Registry | 8003 | http://localhost:8003/docs | Via Gateway: /agents/* |
-| LiteLLM Proxy | 8001 | http://localhost:8001/health | Via Gateway: /llm/* |
 | MCP Gateway | 8002 | — | Via Gateway: /mcp/* |
 | PostgreSQL | 5432 | psql -h localhost -U agent_user | — |
 | Redis | 6379 | redis-cli -a dev-password | — |

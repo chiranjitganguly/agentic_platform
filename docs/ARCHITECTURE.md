@@ -3,8 +3,8 @@
 Comprehensive documentation of the system design, components, interactions, and deployment patterns for the Enterprise Agent Platform.
 
 **Last Updated:** July 5, 2026  
-**Version:** 0.2.0  
-**Status:** Production-Ready (Core Services + API Gateway)
+**Version:** 0.3.0  
+**Status:** Production-Ready (Core Services + API Gateway + LiteLLM)
 
 ---
 
@@ -46,8 +46,12 @@ Comprehensive documentation of the system design, components, interactions, and 
 │  ┌──────────────┬─────────┴──────────────┬──────────────────────┐  │
 │  │              │                        │                      │  │
 │  ▼              ▼                        ▼                      ▼  │
-│ Platform API  Agent Registry          LiteLLM Proxy       MCP Gateway
+│ Platform API  Agent Registry          LiteLLM Service     MCP Gateway
 │ (7000)        (8003)                  (8001)              (8002)
+│ - Status      - Discovery             - Chat              - Tools
+│ - Health      - Versions              - Embeddings        - Schemas
+│ - Metrics     - Search                - Providers         - Discovery
+│               - Tags                  - Fallback
 │ - Status      - Discovery             - LLM routing       - Tools
 │ - Health      - Versions              - Cost tracking     - Schemas
 │ - Metrics     - Search                - Fallback          - Discovery
@@ -162,7 +166,13 @@ Comprehensive documentation of the system design, components, interactions, and 
 **Purpose:** External service integration and protocol bridging
 
 **Current Services:**
-- **LiteLLM Proxy** (Port 8001)
+- **LiteLLM Service** (Port 8001)
+  - Provider-agnostic LLM access
+  - Intelligent provider selection
+  - Automatic retries & fallback
+  - Multi-provider support (OpenAI, Azure, Anthropic, Ollama, vLLM)
+  
+- **LiteLLM Proxy** (Port 8001, legacy)
   - All LLM access
   - Provider abstraction
   - Cost tracking
@@ -232,8 +242,54 @@ Comprehensive documentation of the system design, components, interactions, and 
 **Routing Configuration:**
 - `/platform/*` → Platform API (7000)
 - `/agents/*` → Agent Registry (8003)
-- `/llm/*` → LiteLLM Proxy (8001)
+- `/llm/*` → LiteLLM Service (8001)
 - `/mcp/*` → MCP Gateway (8002)
+
+### LiteLLM Service
+
+**Location:** services/gateways/litellm-service/  
+**Port:** 8001  
+**Technology:** FastAPI + Python 3.11  
+**Purpose:** Provider-agnostic LLM access with intelligent selection and fallback
+
+**Supported Providers:**
+- OpenAI (gpt-4, gpt-4-turbo, gpt-3.5-turbo) — Priority 100
+- Azure OpenAI (gpt-4, gpt-35-turbo) — Priority 200
+- Anthropic (claude-3-opus, sonnet, haiku) — Priority 150
+- Ollama (local, llama2, mistral) — Priority 300
+- vLLM (local, Meta Llama 2, Mistral) — Priority 400
+
+**Key Features:**
+- Provider abstraction layer (5 implementations)
+- Intelligent provider selection algorithm
+- Automatic retries with exponential backoff (1s, 2s, 4s)
+- Smart fallback to alternative providers
+- Continuous health monitoring
+- Prometheus metrics collection
+- OpenTelemetry distributed tracing
+- OpenAI API compatibility
+- Per-provider configuration
+
+**Endpoints:**
+- POST /v1/chat/completions — Chat completion
+- POST /v1/embeddings — Text embeddings
+- GET /v1/models — List available models
+- GET /v1/providers — Provider configuration
+- GET /health/live, /health/ready — Health checks
+- GET /metrics — Prometheus metrics
+
+**Provider Selection Algorithm:**
+1. Try preferred provider (if specified & healthy)
+2. Sort by priority (lower = higher)
+3. Select first healthy provider supporting model
+4. If fallback enabled: try any remaining provider
+5. Raise error if no provider available
+
+**Retry Strategy:**
+- Max retries: 3 (per-provider configurable)
+- Exponential backoff: 1s → 2s → 4s
+- Retries on: timeout, rate-limit (429), server errors (5xx)
+- No retry on: auth (401), invalid input (400)
 
 ### Platform API Service
 
@@ -441,7 +497,7 @@ helm install agent-platform ./infrastructure/helm/ \
 
 **Status:** Production-ready for core services
 
-### v0.2.0 (Current - July 5, 2026)
+### v0.2.0 (July 5, 2026)
 
 **Completed:**
 - API Gateway Service (6000) - central routing layer
@@ -453,7 +509,29 @@ helm install agent-platform ./infrastructure/helm/ \
 
 **Status:** Production-ready with API Gateway
 
-### v0.2.0 (Planned - Q3 2026)
+### v0.3.0 (Current - July 5, 2026)
+
+**Completed:**
+- LiteLLM Service (8001) - provider-agnostic LLM access
+- Provider abstraction (5 implementations)
+- Intelligent provider selection
+- Automatic retries with exponential backoff
+- Smart fallback to alternative providers
+- Health monitoring on all providers
+- Prometheus metrics & OpenTelemetry tracing
+- OpenAI API compatibility
+- Integration with API Gateway
+
+**Supported Providers:**
+- OpenAI (gpt-4, gpt-3.5-turbo)
+- Azure OpenAI
+- Anthropic (Claude 3)
+- Ollama (local)
+- vLLM (local)
+
+**Status:** Production-ready with LLM integration
+
+### v0.4.0 (Planned - Q3 2026)
 
 **Planned:**
 - Agent Runtime Service
