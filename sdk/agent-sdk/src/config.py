@@ -23,8 +23,8 @@ class Settings(BaseSettings):
     # Redis
     redis_url: str = "redis://localhost:6379"
 
-    # LiteLLM
-    litellm_proxy_url: str = "http://localhost:8000"
+    # LiteLLM (points at litellm-service, the platform's LiteLLM implementation)
+    litellm_service_url: str = "http://localhost:8001"
     litellm_master_key: str = ""
 
     # MCP Gateway

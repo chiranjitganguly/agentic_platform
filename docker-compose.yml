@@ -485,34 +485,6 @@ services:
     profiles:
       - gateways
 
-  litellm-proxy:
-    image: ghcr.io/berriai/litellm:main
-    container_name: agent-platform-litellm-proxy
-    hostname: litellm-proxy
-    environment:
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-dev-key}
-      LITELLM_LOG: "true"
-      LITELLM_DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/litellm
-      LITELLM_CACHE: "redis"
-      LITELLM_REDIS_URL: redis://:${REDIS_PASSWORD:-dev-password}@redis:6379
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
-      PYTHONUNBUFFERED: "1"
-    ports:
-      - "8001:8000"
-      - "4000:4000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      jaeger:
-        condition: service_healthy
-    networks:
-      - agent-network
-    restart: unless-stopped
-    profiles:
-      - gateways
-
   mcp-gateway:
     build:
       context: ./services/gateways/mcp-gateway
@@ -606,8 +578,14 @@ services:
       - gateways
 
   # ============================================================================
-  # CONTROL PLANE - Backstage, Agent Registry, MCP Registry
+  # CONTROL PLANE - Backstage, MCP Registry
   # ============================================================================
+  # NOTE: Agent Registry is defined once, above, under "AGENT REGISTRY" and
+  # built from services/platform/agent-registry (the real implementation).
+  # A duplicate `agent-registry` key previously existed here pointing at
+  # services/control-plane/agent-registry, an empty stub with no src/main.py.
+  # Docker Compose silently keeps the last-defined key on collision, which
+  # meant the empty stub silently shadowed the working service. Removed.
 
   backstage:
     build:
@@ -626,33 +604,6 @@ services:
       - "3000:3000"
     depends_on:
       postgres:
-        condition: service_healthy
-    networks:
-      - agent-network
-    restart: unless-stopped
-    profiles:
-      - platform
-      - observability
-      - gateways
-
-  agent-registry:
-    build:
-      context: ./services/control-plane/agent-registry
-      dockerfile: Dockerfile
-    container_name: agent-platform-agent-registry
-    hostname: agent-registry
-    environment:
-      DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
-      JAEGER_AGENT_HOST: jaeger
-      JAEGER_AGENT_PORT: "6831"
-    ports:
-      - "8003:8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      jaeger:
         condition: service_healthy
     networks:
       - agent-network
@@ -706,7 +657,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
-      LITELLM_PROXY_URL: http://litellm-proxy:8000
+      LITELLM_SERVICE_URL: http://litellm-service:8001
       MCP_GATEWAY_URL: http://mcp-gateway:8000
       TEMPORAL_HOST: temporal
       TEMPORAL_PORT: "7233"
@@ -724,6 +675,8 @@ services:
         condition: service_healthy
       temporal:
         condition: service_healthy
+      litellm-service:
+        condition: service_healthy
     networks:
       - agent-network
     restart: unless-stopped
@@ -732,26 +685,27 @@ services:
 
   workflow-engine:
     build:
-      context: ./services/data-plane/workflow-engine
+      # Previously pointed at services/data-plane/workflow-engine, a 112-line
+      # stub with only health/metrics endpoints and no Temporal workflows,
+      # activities, worker, or client. The real implementation lives at
+      # services/platform/workflow-engine (workflows, activities, worker,
+      # client, and a full FastAPI management API) but was never wired here.
+      context: ./services/platform/workflow-engine
       dockerfile: Dockerfile
     container_name: agent-platform-workflow-engine
     hostname: workflow-engine
     environment:
-      DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
-      REDIS_URL: redis://:${REDIS_PASSWORD:-dev-password}@redis:6379
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      PORT: "8004"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
       TEMPORAL_HOST: temporal
       TEMPORAL_PORT: "7233"
+      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
     ports:
-      - "8006:8000"
+      - "8006:8004"
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
       jaeger:
         condition: service_healthy
       temporal:
@@ -759,6 +713,12 @@ services:
     networks:
       - agent-network
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     profiles:
       - gateways
 
@@ -777,12 +737,14 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
-      LITELLM_PROXY_URL: http://litellm-proxy:8000
+      LITELLM_SERVICE_URL: http://litellm-service:8001
       MCP_GATEWAY_URL: http://mcp-gateway:8000
     ports:
       - "8010:8000"
     depends_on:
       jaeger:
+        condition: service_healthy
+      litellm-service:
         condition: service_healthy
     networks:
       - agent-network
@@ -801,12 +763,14 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
-      LITELLM_PROXY_URL: http://litellm-proxy:8000
+      LITELLM_SERVICE_URL: http://litellm-service:8001
       MCP_GATEWAY_URL: http://mcp-gateway:8000
     ports:
       - "8011:8000"
     depends_on:
       jaeger:
+        condition: service_healthy
+      litellm-service:
         condition: service_healthy
     networks:
       - agent-network

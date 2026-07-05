@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://user:password@localhost:5432/db"
     redis_url: str = "redis://localhost:6379"
 
-    litellm_proxy_url: str = "http://localhost:8001"
+    litellm_service_url: str = "http://localhost:8001"
     mcp_gateway_url: str = "http://localhost:8002"
 
     otel_enabled: bool = True

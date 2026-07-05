@@ -171,7 +171,7 @@ helm install google-adk-agent ../../../infrastructure/helm/agents/google-adk-age
 GOOGLE_API_KEY          - Google API key
 GOOGLE_PROJECT_ID       - Google Cloud project ID
 GOOGLE_MODEL            - Model to use (default: gemini-pro)
-LITELLM_PROXY_URL       - LiteLLM proxy URL
+LITELLM_SERVICE_URL     - LiteLLM service URL
 MCP_GATEWAY_URL         - MCP gateway URL
 LOG_LEVEL               - Logging level (default: INFO)
 OTEL_EXPORTER_OTLP_ENDPOINT - OpenTelemetry endpoint

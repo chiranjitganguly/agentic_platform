@@ -51,8 +51,8 @@ class Settings(BaseSettings):
     kafka_auto_offset_reset: str = "earliest"
     kafka_max_poll_records: int = 500
 
-    # LiteLLM
-    litellm_proxy_url: str = "http://localhost:8001"
+    # LiteLLM (points at litellm-service, the platform's LiteLLM implementation)
+    litellm_service_url: str = "http://localhost:8001"
     litellm_master_key: str = ""
     litellm_timeout: int = 60
     litellm_retries: int = 3

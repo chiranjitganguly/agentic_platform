@@ -14,7 +14,7 @@ class RouteType(str, Enum):
 
     PLATFORM_API = "platform-api"
     AGENT_REGISTRY = "agent-registry"
-    LITELLM_PROXY = "litellm-proxy"
+    LITELLM = "litellm"
     MCP_GATEWAY = "mcp-gateway"
 
 

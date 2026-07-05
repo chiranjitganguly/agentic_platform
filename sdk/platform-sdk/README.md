@@ -216,7 +216,7 @@ DATABASE_POOL_SIZE=20
 REDIS_URL=redis://localhost:6379
 
 # LLM
-LITELLM_PROXY_URL=http://localhost:8001
+LITELLM_SERVICE_URL=http://localhost:8001
 
 # Observability
 OTEL_ENABLED=true

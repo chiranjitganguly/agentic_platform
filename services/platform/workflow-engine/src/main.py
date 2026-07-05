@@ -12,8 +12,8 @@ from temporalio.exceptions import WorkflowNotFoundError
 
 from platform_sdk import (
     get_logger,
-    get_config,
-    middleware,
+    error_handler_middleware,
+    correlation_id_middleware,
 )
 
 from src.client import WorkflowClient, create_client
@@ -136,9 +136,12 @@ app = FastAPI(
     version="0.1.0",
 )
 
-# Apply middleware
-app.add_middleware(middleware.ErrorHandlerMiddleware)
-app.add_middleware(middleware.CorrelationIDMiddleware)
+# Register middleware as ASGI-http middleware functions (not classes), so we use
+# app.middleware("http") instead of add_middleware(). Execution wraps in reverse
+# registration order, so register in the order we want them to execute outermost-in:
+# error handling first (outermost), then correlation ID (innermost).
+app.middleware("http")(correlation_id_middleware)
+app.middleware("http")(error_handler_middleware)
 
 
 @app.get("/health/live")

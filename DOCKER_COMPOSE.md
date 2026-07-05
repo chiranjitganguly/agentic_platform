@@ -116,18 +116,18 @@ langfuse:3002     - Langfuse (LLM monitoring)
 ### Gateways Profile (`+2GB`)
 
 ```
-litellm-proxy:8001      - LiteLLM proxy (LLM gateway)
+litellm-service:8001    - LiteLLM service (provider-agnostic LLM gateway)
 mcp-gateway:8002        - MCP Gateway (tool invocation)
 agent-registry:8003     - Agent discovery registry (built-in)
 agent-runtime:8005      - Agent execution service
-workflow-engine:8006    - Temporal workflow execution
+workflow-engine:8006    - Temporal workflow execution (host 8006 -> container 8004)
 mcp-registry:8004       - MCP server registry
 google-adk-agent:8010   - Sample Google ADK agent
 research-agent:8011     - Sample LangGraph agent
 ```
 
 **Memory Usage:**
-- LiteLLM Proxy: ~512MB
+- LiteLLM Service: ~512MB
 - MCP Gateway: ~256MB
 - Agent Registry: ~200MB
 - Agent Runtime: ~256MB

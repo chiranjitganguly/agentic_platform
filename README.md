@@ -225,7 +225,7 @@ MinIO:              http://localhost:9001
 - Tag-based organization
 
 **Gateway Layer**
-- LiteLLM Proxy (8001) - All LLM access (routed via API Gateway)
+- LiteLLM Service (8001) - All LLM access (routed via API Gateway)
 - MCP Gateway (8002) - Tool routing (routed via API Gateway)
 
 **Data Layer**
@@ -319,7 +319,7 @@ curl http://localhost:6000/health/ready
 #     "gateway": true,
 #     "platform-api": true,
 #     "agent-registry": true,
-#     "litellm-proxy": true,
+#     "litellm": true,
 #     "mcp-gateway": true
 #   }
 # }

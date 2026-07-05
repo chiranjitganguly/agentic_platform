@@ -171,12 +171,6 @@ Comprehensive documentation of the system design, components, interactions, and 
   - Intelligent provider selection
   - Automatic retries & fallback
   - Multi-provider support (OpenAI, Azure, Anthropic, Ollama, vLLM)
-  
-- **LiteLLM Proxy** (Port 8001, legacy)
-  - All LLM access
-  - Provider abstraction
-  - Cost tracking
-  - Fallback strategy
 
 - **MCP Gateway** (Port 8002)
   - Tool routing
@@ -430,7 +424,7 @@ helm install agent-platform ./infrastructure/helm/ \
 ✅ pgvector for embeddings  
 ✅ Mature Python ORM  
 
-### Why LiteLLM Proxy?
+### Why LiteLLM Service?
 
 ✅ Provider abstraction  
 ✅ Cost tracking & quotas  

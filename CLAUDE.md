@@ -78,7 +78,7 @@ All components are containerized and designed for both local Docker Compose deve
 All configuration must use environment variables (Twelve-Factor). Create a `.env` file for local development:
 
 ```
-LITELLM_PROXY_MASTER_KEY=dev-key
+LITELLM_SERVICE_URL=http://litellm-service:8001
 POSTGRES_PASSWORD=dev-password
 REDIS_PASSWORD=dev-password
 MINIO_ROOT_PASSWORD=dev-password
@@ -427,13 +427,14 @@ client = AsyncOpenAI()
 response = await client.chat.completions.create(...)
 ```
 
-LiteLLM configuration via environment:
+LiteLLM configuration via environment (see litellm-service for the full set of
+provider-specific variables — OPENAI_API_KEY, AZURE_API_KEY, ANTHROPIC_API_KEY,
+OLLAMA_BASE_URL, VLLM_BASE_URL, etc.):
 
 ```
-LITELLM_PROXY_MASTER_KEY=secret
-LITELLM_LOG=true
-LITELLM_CACHE=redis
-LITELLM_DATABASE_URL=postgresql://...
+LITELLM_SERVICE_URL=http://litellm-service:8001
+DEFAULT_LLM_PROVIDER=openai
+LITELLM_CACHE_ENABLED=true
 ```
 
 ---

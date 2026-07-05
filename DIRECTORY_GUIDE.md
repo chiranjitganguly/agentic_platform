@@ -492,22 +492,19 @@ gateways/
 │     ├─ Server availability checked on every invocation
 │     └─ Cache invalidation on schema updates
 │
-└─ litellm-proxy-config/
-   ├─ Purpose: Configuration for LiteLLM Proxy (runs as docker image)
+└─ litellm-service/
+   ├─ Purpose: Provider-agnostic LLM access (custom FastAPI service, not a
+   │  third-party image)
    ├─ Contents:
-   │  ├─ config.yaml - Model mappings, fallbacks, costs
-   │  │  ├─ model_list: Available models and their providers
-   │  │  ├─ fallback chains: Which model to use if primary fails
-   │  │  ├─ litellm_settings: Timeout, retries, caching
-   │  │  └─ router_settings: Request routing rules
-   │  └─ keys.yaml - API key management (encrypted)
-   │     ├─ OpenAI API key
-   │     ├─ Claude API key
-   │     ├─ Gemini API key
-   │     └─ Other provider keys
+   │  ├─ src/providers/ - Provider implementations (OpenAI, Azure, Anthropic,
+   │  │  Ollama, vLLM)
+   │  ├─ src/api/llm_manager.py - Provider selection, retries, fallback
+   │  └─ src/api/ - OpenAI-compatible /v1/chat/completions, /v1/embeddings
    ├─ Launched by: docker compose --profile gateways up
-   ├─ Endpoint: http://litellm-proxy:8000 (or http://localhost:8001 from host)
-   └─ No custom code - pure configuration of the LiteLLM container
+   ├─ Endpoint: http://litellm-service:8001 (or http://localhost:8001 from host)
+   └─ Note: an earlier iteration used a third-party BerryAI proxy image
+      (litellm-proxy) alongside this service; it was never wired into the
+      API Gateway's routing and has been removed to avoid confusion.
 ```
 
 ### services/sample-agents/ — Reference Implementations
@@ -972,7 +969,7 @@ sample-agents (depends on)
     ↓
 agent-runtime (depends on)
     ↓
-mcp-gateway, litellm-proxy (depend on)
+mcp-gateway, litellm-service (depend on)
     ↓
 agent-registry, mcp-registry (depend on)
     ↓

@@ -6,7 +6,7 @@ from environment variables with the following defaults:
 - APP_NAME=agent-platform-service
 - ENVIRONMENT=development
 - LOG_LEVEL=INFO
-- LITELLM_PROXY_URL=http://localhost:8001
+- LITELLM_SERVICE_URL=http://localhost:8001
 - MCP_GATEWAY_URL=http://localhost:8002
 - OTEL_ENABLED=true
 - JAEGER_AGENT_HOST=localhost

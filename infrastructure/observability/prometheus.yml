@@ -15,10 +15,10 @@ scrape_configs:
     static_configs:
       - targets: ["jaeger:14269"]
 
-  # LiteLLM Proxy
-  - job_name: litellm-proxy
+  # LiteLLM Service
+  - job_name: litellm-service
     static_configs:
-      - targets: ["litellm-proxy:8000"]
+      - targets: ["litellm-service:8001"]
     metrics_path: /metrics
 
   # MCP Gateway
@@ -37,7 +37,7 @@ scrape_configs:
   # Workflow Engine
   - job_name: workflow-engine
     static_configs:
-      - targets: ["workflow-engine:8000"]
+      - targets: ["workflow-engine:8004"]
     metrics_path: /metrics
     scrape_interval: 5s
 

@@ -54,7 +54,7 @@ Agent_Platform/
 
 **Gateways (2)**
 - ✅ mcp-gateway/ (src/main.py, config.py, routes/, Dockerfile, pyproject.toml)
-- ✅ litellm-proxy-config/ (config.yaml, keys.yaml structure)
+- ✅ litellm-service/ (provider-agnostic LLM access, retries, fallback)
 
 **Sample Implementations (10+ planned)**
 - ✅ sample-agents/research-agent/ (structure)

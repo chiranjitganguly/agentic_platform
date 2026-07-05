@@ -33,9 +33,12 @@ app = FastAPI(
     version="0.1.0",
 )
 
-# Add middleware (in order)
-app.add_middleware(error_handler_middleware)
-app.add_middleware(correlation_id_middleware)
+# Register middleware as ASGI-http middleware functions (not classes), so we use
+# app.middleware("http") instead of add_middleware(). Execution wraps in reverse
+# registration order, so register in the order we want them to execute outermost-in:
+# error handling first (outermost), then correlation ID (innermost).
+app.middleware("http")(correlation_id_middleware)
+app.middleware("http")(error_handler_middleware)
 
 # Metrics
 invocation_count = Counter(

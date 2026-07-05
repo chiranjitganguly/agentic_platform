@@ -125,7 +125,7 @@ jobs:
       - name: Build and push workflow-engine
         uses: docker/build-push-action@v4
         with:
-          context: ./services/data-plane/workflow-engine
+          context: ./services/platform/workflow-engine
           push: true
           tags: ghcr.io/${{ github.repository }}/workflow-engine:latest
           cache-from: type=gha
@@ -134,7 +134,7 @@ jobs:
       - name: Build and push agent-registry
         uses: docker/build-push-action@v4
         with:
-          context: ./services/control-plane/agent-registry
+          context: ./services/platform/agent-registry
           push: true
           tags: ghcr.io/${{ github.repository }}/agent-registry:latest
           cache-from: type=gha

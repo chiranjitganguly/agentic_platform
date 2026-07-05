@@ -21,7 +21,7 @@ class LiteLLMClient:
             settings: Platform settings
         """
         self.settings = settings
-        self.base_url = settings.litellm_proxy_url
+        self.base_url = settings.litellm_service_url
 
     async def initialize(self) -> None:
         """Initialize LiteLLM configuration."""
