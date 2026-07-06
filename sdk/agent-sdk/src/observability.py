@@ -1,14 +1,16 @@
 """OpenTelemetry setup and utilities."""
 
-from typing import Optional
+from typing import Any, Optional
 
 from opentelemetry import metrics, trace
 from opentelemetry.exporter.jaeger.thrift import JaegerExporter
 from opentelemetry.exporter.prometheus import PrometheusMetricReader
+from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+
+_httpx_instrumented = False
 
 
 def setup_observability(
@@ -16,6 +18,7 @@ def setup_observability(
     jaeger_host: str = "localhost",
     jaeger_port: int = 6831,
     prometheus_port: int = 8000,
+    app: Optional[Any] = None,
 ) -> tuple[TracerProvider, MeterProvider]:
     """Set up OpenTelemetry tracing and metrics.
 
@@ -24,6 +27,9 @@ def setup_observability(
         jaeger_host: Jaeger agent host
         jaeger_port: Jaeger agent port
         prometheus_port: Prometheus metrics port
+        app: Optional FastAPI app instance. When given, incoming requests are
+            auto-instrumented (spans created for every route). Outgoing httpx
+            calls are always instrumented process-wide, regardless of `app`.
 
     Returns:
         Tuple of (TracerProvider, MeterProvider)
@@ -45,6 +51,16 @@ def setup_observability(
     # Set up metric provider
     metric_provider = MeterProvider(metric_readers=[prometheus_reader])
     metrics.set_meter_provider(metric_provider)
+
+    global _httpx_instrumented
+    if not _httpx_instrumented:
+        HTTPXClientInstrumentor().instrument()
+        _httpx_instrumented = True
+
+    if app is not None:
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+        FastAPIInstrumentor.instrument_app(app)
 
     return trace_provider, metric_provider
 

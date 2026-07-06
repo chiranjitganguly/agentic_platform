@@ -95,6 +95,36 @@ curl -X DELETE http://localhost:8000/sessions/{session_id}
 curl http://localhost:8000/metrics
 ```
 
+### A2A (Agent2Agent) Protocol Endpoints
+
+This agent is also discoverable and callable via the standard
+[A2A protocol](../../../sdk/platform-sdk/README.md#a2a-agent2agent-protocol-support).
+A2A's `context_id` maps to this agent's own `session_id`, so a sequence
+of A2A calls sharing a `context_id` continues the same conversation
+(see `src/a2a_executor.py`).
+
+```bash
+# Discovery (always public, no auth required)
+curl http://localhost:8000/.well-known/agent.json
+
+# Invocation requires a bearer token signed with the same SECRET_KEY
+# this agent was started with
+curl -X POST http://localhost:8000/ \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <jwt>" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": "1",
+    "method": "message/stream",
+    "params": {
+      "message": {"role": "user", "parts": [{"kind": "text", "text": "hello"}], "messageId": "m1"}
+    }
+  }'
+```
+
+See `../research-agent/demo_a2a_two_agents.py` for a full working
+example of the Research Agent handing its output to this agent via A2A.
+
 ## Architecture
 
 ### Components

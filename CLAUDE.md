@@ -92,45 +92,78 @@ LOG_LEVEL=DEBUG
 
 ## Project Structure
 
+This tree reflects the actual current repository layout, not an aspirational
+scaffold — every directory listed here exists and is wired into
+`docker-compose.yml` (or explicitly marked WIP/reference-only below).
+
 ```
 Agent_Platform/
+├── docker-compose.yml           # Local development (lives at repo root, not infrastructure/)
 ├── services/                    # Microservices
-│   ├── control-plane/          # Backstage + registries
+│   ├── control-plane/          # Backstage + registries (agent/workflow/MCP discovery & metadata)
 │   │   ├── backstage/          # Backstage instance config
-│   │   ├── plugins/            # Custom Backstage plugins
-│   │   └── backend/            # Registry APIs
-│   ├── data-plane/             # Agent execution
+│   │   ├── agent-registry/     # Agent discovery, registration, health
+│   │   └── mcp-registry/       # MCP server/tool discovery, registration
+│   ├── data-plane/             # Agent execution & routing
 │   │   ├── agent-runtime/      # Agent hosting service
-│   │   ├── mcp-gateway/        # MCP server routing
+│   │   ├── mcp-gateway/        # Lightweight MCP routing gateway (Docker Compose / local dev)
 │   │   └── workflow-engine/    # Temporal integration
-│   ├── platform/               # Shared platform services
-│   │   ├── auth/               # JWT + RBAC
-│   │   ├── secrets/            # Vault integration
-│   │   └── observability/      # OTel collector config
-│   └── sample-agents/          # Reference implementations
-│       ├── research-agent/     # LangGraph example
-│       └── code-agent/         # Code generation example
-├── infrastructure/             # Infrastructure as Code
-│   ├── docker-compose.yml      # Local development
-│   ├── k8s/                    # Kubernetes manifests
-│   ├── helm/                   # Helm charts
-│   └── terraform/              # Optional IaC
-├── sdk/                        # Python SDK for agent builders
-│   └── agent-sdk/              # Helpers, base classes, decorators
-├── docs/                       # Architecture & API docs
-├── tests/                      # Integration tests
-├── .github/                    # GitHub Actions CI/CD
-├── pyproject.toml              # Root project config
-├── uv.lock                     # Locked dependencies
-└── CLAUDE.md                   # This file
+│   ├── platform/               # Platform-level services (memory, artifacts, generic API)
+│   │   ├── api/                 # Generic health/status/metrics API skeleton
+│   │   ├── memory-service/      # Long/short-term memory, semantic search, sessions
+│   │   └── artifact-service/    # Upload/download, signed URLs, artifact metadata (MinIO-backed)
+│   ├── gateways/                # Edge-facing gateways
+│   │   ├── api-gateway/          # Central routing/rate-limiting gateway
+│   │   └── litellm-service/      # LiteLLM proxy (provider-agnostic LLM access)
+│   ├── sample-agents/           # Reference implementations
+│   │   ├── research-agent/       # LangGraph example
+│   │   └── google-adk-agent/     # Google ADK example
+│   └── sample-mcp-servers/      # Reference MCP servers
+│       └── echo-tools/           # Minimal example MCP server
+├── infrastructure/              # Infrastructure as Code
+│   ├── kubernetes/               # Kubernetes manifests (WIP — see infrastructure/kubernetes/README.md)
+│   ├── helm/                     # Helm charts (WIP — root chart is a shell; see infrastructure/helm/mcp-gateway-kuadrant/ for the one complete chart)
+│   ├── terraform/                # Optional IaC
+│   ├── postgres/                 # DB init scripts (pgvector, per-service databases)
+│   ├── temporal/                 # Temporal dynamicconfig
+│   ├── observability/            # Prometheus/Grafana provisioning
+│   └── docker/                   # Reserved for shared Docker assets (currently empty)
+├── sdk/
+│   ├── platform-sdk/            # Shared clients (Postgres, Redis, Kafka, MinIO, LiteLLM), middleware, config, logging
+│   └── agent-sdk/                # Helpers, base classes, decorators for agent builders
+├── docs/                        # Architecture & structure reference docs
+├── tests/                       # Cross-service integration tests
+├── .github/workflows/           # CI/CD pipeline definitions
+├── pyproject.toml               # Root project config
+└── CLAUDE.md                    # This file
 ```
+
+### Category definitions
+
+- **control-plane/**: Discovery, registration, and metadata — things that answer "what agents/tools exist and are they healthy," not things that execute agent logic.
+- **data-plane/**: Where agent execution and request routing actually happen (agent-runtime, workflow durability, MCP tool routing).
+- **platform/**: Cross-cutting platform capabilities agents/services depend on (memory, artifacts) that aren't discovery or routing.
+- **gateways/**: Edge-facing ingress for external protocols (HTTP API routing, LLM provider access).
+
+### MCP Gateway: two implementations, chosen by deployment target
+
+There are two separate MCP Gateway implementations, not a single service with a runtime flag:
+
+- **`services/data-plane/mcp-gateway/`** — a lightweight FastAPI service used for local development via Docker Compose. No Kubernetes/Envoy/Istio dependency.
+- **[Kuadrant MCP Gateway](https://github.com/Kuadrant/mcp-gateway)** — the production implementation, deployed via Helm (`infrastructure/helm/mcp-gateway-kuadrant/`). Envoy-based, requires a Kubernetes cluster with Gateway API and Istio; not runnable in Docker Compose.
+
+`MCP_GATEWAY_MODE` in `.env` (`lite` or `kuadrant`) documents which one a given
+environment uses — it is **not** read by any application at runtime. Docker
+Compose always uses the lite gateway; Helm/production deployments always use
+Kuadrant. You choose the gateway by choosing your deployment path (`docker
+compose up` vs `helm install`), not by branching in code.
 
 ### Key Architectural Decisions
 
 1. **Modular Monorepo**: All services in one repo with shared SDK, consistent tooling, but independent deployment
 2. **LangGraph + Temporal Split**: LangGraph handles agent reasoning/loops; Temporal handles workflow durability and compensation
 3. **LiteLLM Gateway**: Single point of LLM access ensures cost tracking, fallback, routing, and provider independence
-4. **MCP Gateway**: Centralizes tool schema discovery and invocation; prevents agents from directly calling MCP servers
+4. **MCP Gateway**: Centralizes tool schema discovery and invocation; prevents agents from directly calling MCP servers. Two implementations depending on deployment target — see above.
 5. **Kafka for Durability Only**: Asynchronous events that must survive outages; JSON-RPC for request/response
 6. **Backstage as Control Plane**: Single pane of glass for agent discovery, workflow monitoring, MCP tool browsing, and observability dashboards
 7. **Repository Pattern**: Data access abstraction; enables swapping persistence layers without service changes
@@ -165,7 +198,7 @@ Agent_Platform/
 
 ### Adding a New Temporal Workflow
 
-1. Create in `services/platform/workflow-engine/workflows/`
+1. Create in `services/data-plane/workflow-engine/workflows/`
 2. Define workflow activities and compensation logic
 3. Wire into agent orchestration service
 4. Add workflow monitoring dashboard in Backstage
@@ -380,19 +413,31 @@ Use only for durable events that must survive outages:
 - Long-running task completion
 
 ```python
-# Publish event
-await kafka_producer.send(
+# Publish event (platform_sdk.KafkaClient, backed by aiokafka)
+from platform_sdk import KafkaClient, AgentLifecycleEvent, AgentStatus
+
+await kafka.publish(
     "agent.events",
-    AgentCreatedEvent(
+    AgentLifecycleEvent(
         agent_id=agent.id,
-        timestamp=datetime.utcnow(),
-    ).model_dump_json().encode()
+        agent_name=agent.name,
+        status=AgentStatus.CREATED,
+        owner_id=agent.owner_id,
+    ),
+    source="agent-registry",
 )
 
-# Consume events
-async for message in consumer:
-    event = AgentCreatedEvent.model_validate_json(message.value)
-    await handle_agent_created(event)
+# Consume events with automatic retries and dead-letter routing
+async def handle_agent_created(payload: dict, envelope) -> None:
+    event = AgentLifecycleEvent.model_validate(payload)
+    # ... handle event; raising here triggers a retry, then DLQ on exhaustion
+
+consumer = kafka.consume(
+    topics=["agent.events"],
+    group_id="my-service-consumer",
+    handler=handle_agent_created,
+)
+await consumer.start()
 ```
 
 ### Tool Invocation (via MCP Gateway)

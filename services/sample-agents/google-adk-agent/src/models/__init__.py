@@ -6,8 +6,9 @@ Agent-specific models are defined here.
 
 from typing import Any
 
+from platform_sdk import AgentCard as SDKAgentCard
+from platform_sdk import HealthResponse as SDKHealthResponse
 from pydantic import BaseModel, Field
-from platform_sdk import AgentCard as SDKAgentCard, HealthResponse as SDKHealthResponse
 
 
 class AgentCard(SDKAgentCard):
@@ -20,14 +21,18 @@ class AgentCard(SDKAgentCard):
         "Uses Google's AI SDK for conversational interactions with session management."
     )
     author: str = "Agent Platform"
-    capabilities: list[str] = [
-        "conversation",
-        "question-answering",
-        "summarization",
-        "text-generation",
-        "session-management",
-    ]
-    supported_models: list[str] = ["gemini-pro", "gemini-pro-vision", "gpt-4", "claude-3"]
+    capabilities: list[str] = Field(
+        default_factory=lambda: [
+            "conversation",
+            "question-answering",
+            "summarization",
+            "text-generation",
+            "session-management",
+        ]
+    )
+    supported_models: list[str] = Field(
+        default_factory=lambda: ["gemini-pro", "gemini-pro-vision", "gpt-4", "claude-3"]
+    )
 
 
 class InvokeRequest(BaseModel):
@@ -50,4 +55,4 @@ class InvokeResponse(BaseModel):
 # Re-export SDK health response for convenience
 HealthResponse = SDKHealthResponse
 
-__all__ = ["AgentCard", "InvokeRequest", "InvokeResponse", "HealthResponse"]
+__all__ = ["AgentCard", "HealthResponse", "InvokeRequest", "InvokeResponse"]

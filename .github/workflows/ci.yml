@@ -71,7 +71,22 @@ jobs:
           DATABASE_URL: postgresql://agent_user:test-password@localhost:5432/agent_platform
           REDIS_URL: redis://localhost:6379
           TESTING: "true"
-        run: uv run pytest tests/ -v --cov=services --cov-report=xml
+        # tests/ is reserved for cross-service integration tests and has
+        # none yet (see docs/STRUCTURE.md) -- pytest's exit code 5 ("no
+        # tests collected") is not a failure in that case, just an empty
+        # suite, so it's treated as success here. Per-service test suites
+        # under services/*/tests/ require their own scratch Postgres/Redis
+        # instances at service-specific ports (see each service's
+        # tests/conftest.py) and are not yet wired into CI; tracked
+        # separately, not run by this step.
+        run: |
+          uv run pytest tests/ -v --cov=services --cov-report=xml
+          status=$?
+          if [ "$status" -eq 5 ]; then
+            echo "No tests collected in tests/ -- treating as success (see step comment)."
+            exit 0
+          fi
+          exit $status
 
       - name: Upload coverage
         uses: codecov/codecov-action@v3
@@ -125,7 +140,7 @@ jobs:
       - name: Build and push workflow-engine
         uses: docker/build-push-action@v4
         with:
-          context: ./services/platform/workflow-engine
+          context: ./services/data-plane/workflow-engine
           push: true
           tags: ghcr.io/${{ github.repository }}/workflow-engine:latest
           cache-from: type=gha
@@ -134,7 +149,7 @@ jobs:
       - name: Build and push agent-registry
         uses: docker/build-push-action@v4
         with:
-          context: ./services/platform/agent-registry
+          context: ./services/control-plane/agent-registry
           push: true
           tags: ghcr.io/${{ github.repository }}/agent-registry:latest
           cache-from: type=gha
@@ -152,9 +167,81 @@ jobs:
       - name: Build and push mcp-gateway
         uses: docker/build-push-action@v4
         with:
-          context: ./services/gateways/mcp-gateway
+          context: ./services/data-plane/mcp-gateway
           push: true
           tags: ghcr.io/${{ github.repository }}/mcp-gateway:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push memory-service
+        uses: docker/build-push-action@v4
+        with:
+          context: ./services/platform/memory-service
+          push: true
+          tags: ghcr.io/${{ github.repository }}/memory-service:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push artifact-service
+        uses: docker/build-push-action@v4
+        with:
+          context: ./services/platform/artifact-service
+          push: true
+          tags: ghcr.io/${{ github.repository }}/artifact-service:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push api-gateway
+        uses: docker/build-push-action@v4
+        with:
+          context: ./services/gateways/api-gateway
+          push: true
+          tags: ghcr.io/${{ github.repository }}/api-gateway:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push litellm-service
+        uses: docker/build-push-action@v4
+        with:
+          context: ./services/gateways/litellm-service
+          push: true
+          tags: ghcr.io/${{ github.repository }}/litellm-service:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push platform-api
+        uses: docker/build-push-action@v4
+        with:
+          context: ./services/platform/api
+          push: true
+          tags: ghcr.io/${{ github.repository }}/platform-api:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push google-adk-agent
+        uses: docker/build-push-action@v4
+        with:
+          context: ./services/sample-agents/google-adk-agent
+          push: true
+          tags: ghcr.io/${{ github.repository }}/google-adk-agent:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push research-agent
+        uses: docker/build-push-action@v4
+        with:
+          context: ./services/sample-agents/research-agent
+          push: true
+          tags: ghcr.io/${{ github.repository }}/research-agent:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push echo-tools
+        uses: docker/build-push-action@v4
+        with:
+          context: ./services/sample-mcp-servers/echo-tools
+          push: true
+          tags: ghcr.io/${{ github.repository }}/echo-tools:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

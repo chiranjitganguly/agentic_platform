@@ -17,13 +17,13 @@ from platform_sdk import (
     correlation_id_middleware,
 )
 
+from platform_sdk.middleware import create_metrics_middleware
+
 from src.api import router
-from src.middleware import metrics_middleware
 
 # Initialize settings and observability
 settings = Settings()
 setup_logging(settings.log_level, settings.log_format)
-setup_observability(settings)
 
 logger = get_logger(__name__)
 
@@ -36,12 +36,13 @@ app = FastAPI(
     redoc_url="/redoc",
     openapi_url="/openapi.json",
 )
+setup_observability(settings, app=app)
 
 # Register middleware as ASGI-http middleware functions (not classes), so we use
 # app.middleware("http") instead of add_middleware(). Execution wraps in reverse
 # registration order, so register in the order we want them to execute outermost-in:
 # error handling first (outermost), then correlation ID, then metrics (innermost).
-app.middleware("http")(metrics_middleware)
+app.middleware("http")(create_metrics_middleware("platform_api"))
 app.middleware("http")(correlation_id_middleware)
 app.middleware("http")(error_handler_middleware)
 

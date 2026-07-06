@@ -1,0 +1,42 @@
+# Platform-specific values for the upstream Kuadrant MCP Gateway chart
+# (oci://ghcr.io/kuadrant/charts/mcp-gateway). This file only overrides what
+# differs from the chart's own defaults -- see `helm show values
+# oci://ghcr.io/kuadrant/charts/mcp-gateway --version 0.7.1` for the full,
+# authoritative default set before assuming a field exists here.
+#
+# This is the PRODUCTION MCP Gateway. It requires a Kubernetes cluster with
+# Gateway API and Istio already installed; it has no relationship to
+# services/data-plane/mcp-gateway (the lightweight Docker Compose gateway
+# used for local development). See install.sh and README.md in this
+# directory for the full install sequence.
+
+controller:
+  enabled: true
+
+gateway:
+  # Replace with the real public hostname for this environment before
+  # installing -- the chart defaults to a sslip.io placeholder
+  # (mcp.127-0-0-1.sslip.io) which only resolves to localhost.
+  publicHost: mcp.agent-platform.example.com
+  # This platform's Gateway resource is expected to already exist
+  # (created by whatever manages the shared Istio ingress Gateway for
+  # this cluster); set create: true here only if this MCP Gateway
+  # release should own creating it instead.
+  create: false
+  gatewayClassName: istio
+
+mcpGatewayExtension:
+  create: true
+  gatewayRef:
+    # Must match the name/namespace of the actual Gateway resource in
+    # this cluster -- these are placeholders. Find the real values with:
+    #   kubectl get gateway -A
+    name: agent-platform-gateway
+    namespace: gateway-system
+    sectionName: mcp
+
+broker:
+  # How often the broker polls upstream MCP servers for tool changes.
+  pollInterval: 60
+  discoveryToolsEnabled: true
+  discoveryToolThreshold: 0

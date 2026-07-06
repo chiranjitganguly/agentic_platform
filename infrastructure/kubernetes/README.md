@@ -1,8 +1,16 @@
 # Kubernetes Manifests
 
+**Status: not yet implemented.** This directory currently contains only this
+README. None of the `base/`, `overlays/`, or `namespaces/` paths described
+below exist yet — the structure and commands here describe the intended
+design, not something you can run today. Local development uses Docker
+Compose (`docker-compose.yml` at the repo root); production Kubernetes
+deployment is not yet available except for the Kuadrant MCP Gateway chart at
+`infrastructure/helm/mcp-gateway-kuadrant/`, which is real and installable.
+
 This directory contains Kubernetes manifests for the Agent Platform.
 
-## Structure
+## Structure (planned)
 
 ```
 kubernetes/

@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "API Gateway - Central routing and orchestration layer"
 requires-python = ">=3.11"
 dependencies = [
-    "platform-sdk @ file://./../../sdk/platform-sdk",
+    "platform-sdk",
     "fastapi>=0.104.0",
     "uvicorn[standard]>=0.24.0",
     "httpx>=0.25.0",
@@ -24,6 +24,22 @@ dev = [
     "mypy>=1.7.0",
     "ruff>=0.1.0",
 ]
+
+[tool.hatch.build.targets.wheel]
+# Without this, Hatchling can't determine what to ship in the wheel: it
+# looks for a directory matching the normalized project name (e.g.
+# "agent_registry"), which doesn't exist here -- every service uses a
+# plain `src/` layout instead. Confirmed by reproduction: `uv sync`
+# failed with "Unable to determine which files to ship inside the wheel".
+packages = ["src"]
+
+[tool.uv.sources]
+# A raw PEP 508 `file://../../sdk/platform-sdk` direct reference in
+# [project.dependencies] is not supported by uv for relative paths (open
+# uv issue astral-sh/uv#13067 -- confirmed by reproduction: `uv lock`
+# fails with "relative path without a working directory"). uv's own
+# [tool.uv.sources] path syntax does resolve relative paths correctly.
+platform-sdk = { path = "../../../sdk/platform-sdk" }
 
 [tool.ruff]
 target-version = "py311"

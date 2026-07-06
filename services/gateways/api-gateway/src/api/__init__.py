@@ -5,7 +5,6 @@ import httpx
 
 from platform_sdk import get_logger, tracer
 from src.config import GatewayConfig, get_gateway_config
-from src.models import GatewayHealthResponse
 
 logger = get_logger(__name__)
 
@@ -33,9 +32,7 @@ async def gateway_readiness(config: GatewayConfig = Depends(get_gateway_config))
         async with httpx.AsyncClient(timeout=5.0) as client:
             for service_name, service_config in config.services.items():
                 try:
-                    response = await client.get(
-                        f"{service_config.base_url}{service_config.health_check_path}"
-                    )
+                    response = await client.get(f"{service_config.base_url}{service_config.health_check_path}")
                     upstream_status[service_name] = response.status_code == 200
                 except Exception as e:
                     logger.warning("service_health_check_failed", service=service_name, error=str(e))

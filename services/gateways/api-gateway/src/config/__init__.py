@@ -1,6 +1,6 @@
 """Gateway configuration."""
 
-from typing import Dict, Optional
+from typing import Dict
 from pydantic import BaseModel, Field
 
 
@@ -53,6 +53,12 @@ class GatewayConfig(BaseModel):
                 name="mcp-gateway",
                 base_url=os.getenv("MCP_GATEWAY_URL", "http://mcp-gateway:8000"),
                 prefix="/api/v1",
+            ),
+            "mcp-registry": ServiceRoute(
+                name="mcp-registry",
+                base_url=os.getenv("MCP_REGISTRY_URL", "http://mcp-registry:8000"),
+                prefix="/api/v1",
+                health_check_path="/health/live",
             ),
         }
 

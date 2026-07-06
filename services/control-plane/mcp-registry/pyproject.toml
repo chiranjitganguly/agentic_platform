@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "MCP tools registry and discovery service"
 requires-python = ">=3.11"
 dependencies = [
+    "platform-sdk",
     "fastapi>=0.104.0",
     "uvicorn[standard]>=0.24.0",
     "pydantic>=2.0.0",
@@ -17,6 +18,41 @@ dependencies = [
     "opentelemetry-api>=1.20.0",
     "opentelemetry-sdk>=1.20.0",
     "prometheus-client>=0.19.0",
-    "psycopg[binary]>=3.14.0",
     "sqlalchemy>=2.0.0",
+    "asyncpg>=0.29.0",
 ]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=4.1.0",
+    "httpx>=0.25.0",
+    "psycopg[binary]>=3.1.0",
+    "mypy>=1.7.0",
+    "ruff>=0.1.0",
+]
+
+[tool.hatch.build.targets.wheel]
+# Without this, Hatchling can't determine what to ship in the wheel: it
+# looks for a directory matching the normalized project name (e.g.
+# "agent_registry"), which doesn't exist here -- every service uses a
+# plain `src/` layout instead. Confirmed by reproduction: `uv sync`
+# failed with "Unable to determine which files to ship inside the wheel".
+packages = ["src"]
+
+[tool.uv.sources]
+# A raw PEP 508 `file://../../sdk/platform-sdk` direct reference in
+# [project.dependencies] is not supported by uv for relative paths (open
+# uv issue astral-sh/uv#13067 -- confirmed by reproduction: `uv lock`
+# fails with "relative path without a working directory"). uv's own
+# [tool.uv.sources] path syntax does resolve relative paths correctly.
+platform-sdk = { path = "../../../sdk/platform-sdk" }
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

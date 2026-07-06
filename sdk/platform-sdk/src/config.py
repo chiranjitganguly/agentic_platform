@@ -101,6 +101,12 @@ class Settings(BaseSettings):
     prometheus_enabled: bool = True
     prometheus_port: int = 8000
 
+    # Langfuse (LLM observability, wired at the litellm-service choke point)
+    langfuse_enabled: bool = False
+    langfuse_host: str = "http://localhost:3002"
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+
     # Logging
     log_format: str = "json"  # "json" or "text"
     log_to_file: bool = False

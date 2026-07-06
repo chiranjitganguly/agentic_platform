@@ -7,7 +7,7 @@ from agent_sdk.config import Settings
 from agent_sdk.health import HealthStatus, health_check
 from agent_sdk.logging import get_logger, setup_logging
 from agent_sdk.observability import setup_observability, tracer
-from agent_sdk.tracing import trace_span
+from agent_sdk.tracing import async_trace_span, traced, trace_span
 
 __all__ = [
     "Settings",
@@ -18,4 +18,6 @@ __all__ = [
     "setup_observability",
     "tracer",
     "trace_span",
+    "async_trace_span",
+    "traced",
 ]

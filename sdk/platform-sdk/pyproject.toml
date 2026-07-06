@@ -13,26 +13,52 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "fastapi>=0.104.0",
     "structlog>=24.1.0",
-    "opentelemetry-api>=1.20.0",
-    "opentelemetry-sdk>=1.20.0",
+    # opentelemetry-exporter-jaeger-thrift is deprecated upstream (last
+    # release 1.21.0, mid-2023) and imports
+    # OTEL_EXPORTER_JAEGER_AGENT_HOST from opentelemetry.sdk, a constant
+    # removed from opentelemetry-sdk somewhere between 1.38.0 and 1.40.0
+    # (confirmed by reproduction: present in 1.38.0's wheel, absent in
+    # 1.40.0's). Without the <1.39.0 ceiling, dependency resolution picks
+    # the newest opentelemetry-sdk and every service crashes at import
+    # time with ImportError. The long-term fix is migrating off the
+    # jaeger-thrift exporter to OTLP, which Jaeger itself now recommends;
+    # not done here since it's a larger change than a version pin.
+    "opentelemetry-api>=1.20.0,<1.39.0",
+    "opentelemetry-sdk>=1.20.0,<1.39.0",
     "opentelemetry-exporter-jaeger-thrift>=1.20.0",
+    # opentelemetry-exporter-jaeger-thrift imports `deprecated` at
+    # runtime but doesn't declare it as its own dependency; without an
+    # explicit pin here, a clean environment that doesn't already have
+    # it installed hits `ModuleNotFoundError: No module named
+    # 'deprecated'` on import of platform_sdk.observability. Confirmed
+    # by reproduction in a clean Docker build.
+    "deprecated>=1.2.0",
     "opentelemetry-instrumentation-fastapi>=0.41b0",
     "opentelemetry-instrumentation-sqlalchemy>=0.41b0",
     "opentelemetry-instrumentation-redis>=0.41b0",
     "opentelemetry-instrumentation-httpx>=0.41b0",
+    "opentelemetry-exporter-prometheus>=0.41b0",
     "prometheus-client>=0.19.0",
-    "psycopg[binary]>=3.14.0",
+    "psycopg[binary]>=3.1.0",
     "sqlalchemy>=2.0.0",
     "alembic>=1.13.0",
     "redis>=5.0.0",
-    "kafka-python>=2.0.2",
+    "aiokafka>=0.10.0",
     "httpx>=0.25.0",
     "litellm>=1.0.0",
+    "langfuse>=2.0.0",
     "boto3>=1.28.0",
     "temporalio>=1.3.0",
     "minio>=7.1.0",
     "pyjwt>=2.8.0",
     "cryptography>=41.0.0",
+    # Pinned below 1.0: a2a-sdk 1.x switched AgentCard/Message/Task etc.
+    # from pydantic models to protobuf-generated classes with a materially
+    # different API (confirmed by inspection: AgentCard.__mro__ includes
+    # google._upb._message.MessageMeta in 1.1.0, vs pydantic.BaseModel in
+    # 0.2.16). Everything in a2a_support/ is written against the pydantic
+    # API; an unpinned upgrade would break at import time, not silently.
+    "a2a-sdk>=0.2.16,<1.0.0",
 ]
 
 [project.optional-dependencies]
@@ -43,6 +69,18 @@ dev = [
     "mypy>=1.7.0",
     "ruff>=0.1.0",
 ]
+
+[tool.hatch.build.targets.wheel]
+# The package on disk is a plain `src/` directory, but every consumer
+# imports it as `platform_sdk` (e.g. `from platform_sdk import ...`).
+# `packages = ["src"]` alone would install it as top-level `src`, which
+# would collide with every consuming service's own `src` package.
+# `sources` remaps the `src` directory to install as `platform_sdk`
+# instead. Confirmed by reproduction with a minimal isolated project.
+packages = ["src"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src" = "platform_sdk"
 
 [tool.ruff]
 target-version = "py311"

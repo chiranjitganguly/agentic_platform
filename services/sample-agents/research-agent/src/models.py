@@ -6,8 +6,9 @@ Agent-specific models are defined here.
 
 from typing import Any, TypedDict
 
+from platform_sdk import AgentCard as SDKAgentCard
+from platform_sdk import HealthResponse as SDKHealthResponse
 from pydantic import BaseModel, Field
-from platform_sdk import AgentCard as SDKAgentCard, HealthResponse as SDKHealthResponse
 
 
 class ResearchState(TypedDict):
@@ -30,16 +31,18 @@ class AgentCard(SDKAgentCard):
         "Performs iterative research and analysis to answer complex questions."
     )
     author: str = "Agent Platform"
-    capabilities: list[str] = [
-        "research",
-        "analysis",
-        "synthesis",
-        "web-search",
-        "reasoning",
-        "iterative-refinement",
-    ]
-    required_tools: list[str] = ["web-search"]
-    supported_models: list[str] = ["gpt-4", "gpt-3.5-turbo", "claude-3"]
+    capabilities: list[str] = Field(
+        default_factory=lambda: [
+            "research",
+            "analysis",
+            "synthesis",
+            "web-search",
+            "reasoning",
+            "iterative-refinement",
+        ]
+    )
+    required_tools: list[str] = Field(default_factory=lambda: ["web-search"])
+    supported_models: list[str] = Field(default_factory=lambda: ["gpt-4", "gpt-3.5-turbo", "claude-3"])
 
 
 class InvokeRequest(BaseModel):
@@ -61,4 +64,4 @@ class InvokeResponse(BaseModel):
 # Re-export SDK health response for convenience
 HealthResponse = SDKHealthResponse
 
-__all__ = ["ResearchState", "AgentCard", "InvokeRequest", "InvokeResponse", "HealthResponse"]
+__all__ = ["AgentCard", "HealthResponse", "InvokeRequest", "InvokeResponse", "ResearchState"]

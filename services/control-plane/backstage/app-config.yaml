@@ -1,0 +1,198 @@
+app:
+  title: Agent Platform Developer Portal
+  baseUrl: ${BACKSTAGE_BASE_URL:-http://localhost:3000}
+
+organization:
+  name: Agent Platform
+
+backend:
+  # Used for enabling authentication, secret is shared by all backend plugins
+  # See https://backstage.io/docs/auth/service-to-service-auth for
+  # information on the format
+  # auth:
+  #   keys:
+  #     - secret: ${BACKEND_SECRET}
+  #
+  # This deployment serves the built frontend bundle from the backend
+  # process itself (single container, single port) -- there's no separate
+  # frontend server -- so baseUrl/listen.port must match the app's baseUrl
+  # and docker-compose's "3000:3000" port mapping, not Backstage's
+  # scaffolded default of 7007.
+  baseUrl: ${BACKSTAGE_BASE_URL:-http://localhost:3000}
+  listen:
+    port: 3000
+    # Uncomment the following host directive to bind to specific interfaces
+    # host: 127.0.0.1
+  csp:
+    connect-src: ["'self'", 'http:', 'https:']
+    # Content-Security-Policy directives follow the Helmet format: https://helmetjs.github.io/#reference
+    # Default Helmet Content-Security-Policy values can be removed by setting the key to false
+  cors:
+    origin: ${BACKSTAGE_BASE_URL:-http://localhost:3000}
+    methods: [GET, HEAD, PATCH, POST, PUT, DELETE]
+    credentials: true
+  # Uses the `backstage` database already provisioned by
+  # infrastructure/postgres/init.sql; env vars match what docker-compose.yml
+  # passes to this service's container.
+  database:
+    client: pg
+    connection:
+      host: ${POSTGRES_HOST}
+      port: ${POSTGRES_PORT:-5432}
+      user: ${POSTGRES_USER}
+      password: ${POSTGRES_PASSWORD}
+      database: ${POSTGRES_DB}
+  # see https://backstage.io/docs/ai/mcp-actions#actions-configuration for more details
+  actions:
+    pluginSources:
+      - auth
+      - catalog
+      - scaffolder
+  # workingDirectory: /tmp # Use this to configure a working directory for the scaffolder, defaults to the OS temp-dir
+
+integrations:
+  github:
+    - host: github.com
+      # This is a Personal Access Token or PAT from GitHub. You can find out how to generate this token, and more information
+      # about setting up the GitHub integration here: https://backstage.io/docs/integrations/github/locations#configuration
+      token: ${GITHUB_TOKEN}
+    ### Example for how to add your GitHub Enterprise instance using the API:
+    # - host: ghe.example.net
+    #   apiBaseUrl: https://ghe.example.net/api/v3
+    #   token: ${GHE_TOKEN}
+
+proxy:
+  # Backend-side proxies for the platform's own services. Frontend plugins
+  # call these via /api/proxy/<name> so API URLs stay server-side-configured
+  # (avoids CORS and keeps container hostnames out of frontend bundles).
+  # Hostnames/ports are the in-network values from docker-compose.yml.
+  endpoints:
+    '/agent-registry':
+      target: ${AGENT_REGISTRY_URL:-http://agent-registry:8000}
+      changeOrigin: true
+    '/mcp-registry':
+      target: ${MCP_REGISTRY_URL:-http://mcp-registry:8000}
+      changeOrigin: true
+    '/temporal-ui':
+      target: ${TEMPORAL_UI_URL:-http://temporal-ui:8080}
+      changeOrigin: true
+    '/langfuse':
+      target: ${LANGFUSE_URL:-http://langfuse:3000}
+      changeOrigin: true
+    '/litellm-service':
+      target: ${LITELLM_SERVICE_URL:-http://litellm-service:8001}
+      changeOrigin: true
+
+# Reference documentation http://backstage.io/docs/features/techdocs/configuration
+# Note: After experimenting with basic setup, use CI/CD to generate docs
+# and an external cloud storage when deploying TechDocs for production use-case.
+# https://backstage.io/docs/features/techdocs/how-to-guides#how-to-migrate-from-techdocs-basic-to-recommended-deployment-approach
+techdocs:
+  builder: 'local' # Alternatives - 'external'
+  generator:
+    # 'docker' would require Docker-in-Docker socket access from this
+    # container, which isn't wired into docker-compose.yml. 'local' runs
+    # mkdocs directly instead -- see the Dockerfile, which installs
+    # mkdocs-techdocs-core into the image for this reason.
+    runIn: 'local'
+  publisher:
+    type: 'local' # Alternatives - 'googleGcs' or 'awsS3'. Read documentation for using alternatives.
+
+auth:
+  # see https://backstage.io/docs/auth/ to learn about auth providers
+  providers:
+    # See https://backstage.io/docs/auth/guest/provider
+    guest: {}
+  # see https://backstage.io/docs/ai/mcp-actions#dynamic-client-registration
+  # to learn more about dynamic client registration
+  experimentalDynamicClientRegistration:
+    enabled: false
+    # Optional: limit valid callback URLs for added security
+    # allowedRedirectUriPatterns:
+    #   - cursor://*
+  # see https://backstage.io/docs/ai/mcp-actions#client-id-metadata-documents
+  # to learn more about client id metadata documents
+  experimentalClientIdMetadataDocuments:
+    enabled: true
+    # Optional: restrict which `client_id` URLs are allowed (defaults to ['*'])
+    # allowedClientIdPatterns:
+    #   - 'https://example.com/*'
+    #   - 'https://*.trusted-domain.com/*'
+    # Optional: restrict which redirect URIs are allowed (defaults to ['*'])
+    # allowedRedirectUriPatterns:
+    #   - 'http://localhost:*'
+    #   - 'https://*.example.com/*'
+
+scaffolder:
+  # see https://backstage.io/docs/features/software-templates/configuration for software template options
+
+catalog:
+  import:
+    entityFilename: catalog-info.yaml
+    pullRequestBranchName: backstage-integration
+  rules:
+    - allow: [Component, System, API, Resource, Location]
+  locations:
+    # This repo's own catalog-info.yaml (repo root), which carries the
+    # techdocs-ref annotation pointing at docs/ (see mkdocs.yml). In the
+    # Docker image this is only reachable via the read-only bind mount
+    # docker-compose.yml sets up at /repo/catalog-info.yaml (the image
+    # itself only contains services/control-plane/backstage, not the
+    # whole monorepo). Running via `yarn start` on the host instead,
+    # change this to the real relative path:
+    # ../../../../../catalog-info.yaml (repo root, 5 levels up from
+    # packages/backend).
+    - type: file
+      target: /repo/catalog-info.yaml
+
+    # Local example data, file locations are relative to the backend process, typically `packages/backend`
+    - type: file
+      target: ../../examples/entities.yaml
+
+    # Local example template
+    - type: file
+      target: ../../examples/template/template.yaml
+      rules:
+        - allow: [Template]
+
+    # Local example organizational data
+    - type: file
+      target: ../../examples/org.yaml
+      rules:
+        - allow: [User, Group]
+
+    ## Uncomment these lines to add more example data
+    # - type: url
+    #   target: https://github.com/backstage/backstage/blob/master/packages/catalog-model/examples/all.yaml
+
+    ## Uncomment these lines to add an example org
+    # - type: url
+    #   target: https://github.com/backstage/backstage/blob/master/packages/catalog-model/examples/acme-corp.yaml
+    #   rules:
+    #     - allow: [User, Group]
+
+kubernetes:
+  # see https://backstage.io/docs/features/kubernetes/configuration for kubernetes configuration options
+
+# Host-mapped URLs for services that ship their own web UI. These are read
+# by frontend link-out plugins (Temporal, Langfuse, LiteLLM) and must be
+# reachable from the developer's browser, not just the Backstage container
+# -- hence host-mapped ports (see docker-compose.yml), not container hostnames.
+temporal:
+  uiUrl: ${TEMPORAL_UI_EXTERNAL_URL:-http://localhost:8080}
+
+langfuse:
+  uiUrl: ${LANGFUSE_EXTERNAL_URL:-http://localhost:3002}
+
+litellm:
+  uiUrl: ${LITELLM_EXTERNAL_URL:-http://localhost:8001}
+
+# see https://backstage.io/docs/permissions/getting-started for more on the permission framework
+permission:
+  # setting this to `false` will disable permissions
+  enabled: true
+
+# see https://backstage.io/docs/ai/mcp-actions for more details
+mcpActions:
+  name: 'My Company Backstage' # defaults to "backstage"
+  description: 'Tools for managing your software catalog, creating new services from templates, and exploring your developer portal' # optional

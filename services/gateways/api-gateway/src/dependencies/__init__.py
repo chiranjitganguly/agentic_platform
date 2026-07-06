@@ -1,7 +1,7 @@
 """Gateway dependencies."""
 
 from typing import Annotated
-from fastapi import Depends, Request
+from fastapi import Depends
 from src.config import GatewayConfig, get_gateway_config
 
 

@@ -1,27 +1,35 @@
 """FastAPI application for Google ADK Agent."""
 
+import os
 import time
-from fastapi import FastAPI, HTTPException
-from prometheus_client import Counter, Histogram
 
+from a2a.types import AgentCapabilities, AgentSkill, HTTPAuthSecurityScheme
+from a2a.types import AgentCard as A2AAgentCard
+from fastapi import FastAPI, HTTPException
 from platform_sdk import (
-    Settings,
+    HealthResponse as SDKHealthResponse,
+)
+from platform_sdk import (
+    JWTCallContextBuilder,
+    JWTManager,
+    NotFoundError,
+    correlation_id_middleware,
+    error_handler_middleware,
     get_logger,
+    mount_a2a,
     setup_logging,
     setup_observability,
     tracer,
-    error_handler_middleware,
-    correlation_id_middleware,
-    NotFoundError,
-    HealthResponse as SDKHealthResponse,
 )
+from prometheus_client import Counter, Histogram
 
+from src.a2a_executor import GoogleADKAgentExecutor
 from src.agent import GoogleADKAgent
-from src.models import AgentCard, InvokeRequest, InvokeResponse, HealthResponse
+from src.config import Settings
+from src.models import AgentCard, InvokeRequest, InvokeResponse
 
 settings = Settings()
 setup_logging(settings.log_level, settings.log_format)
-setup_observability(settings)
 
 logger = get_logger(__name__)
 
@@ -31,6 +39,39 @@ app = FastAPI(
     title="Google ADK Agent",
     description="Sample agent using Google Agent Development Kit",
     version="0.1.0",
+)
+setup_observability(settings, app=app)
+
+# A2A (Agent2Agent) protocol support -- see the corresponding comment in
+# services/sample-agents/research-agent/src/main.py for why this coexists
+# cleanly with the existing GET /card, POST /invoke routes.
+_a2a_agent_url = os.getenv("A2A_AGENT_URL", "http://google-adk-agent:8000/")
+_a2a_jwt_manager = JWTManager(settings)
+
+mount_a2a(
+    app,
+    agent_card=A2AAgentCard(
+        name="Google ADK Agent",
+        description="Conversational agent built with Google's Agent Development Kit",
+        url=_a2a_agent_url,
+        version="0.1.0",
+        capabilities=AgentCapabilities(streaming=True),
+        defaultInputModes=["text"],
+        defaultOutputModes=["text"],
+        skills=[
+            AgentSkill(
+                id="converse",
+                name="Conversational Response",
+                description="Engages in multi-turn conversation, maintaining context across turns",
+                tags=["conversation", "chat"],
+                examples=["Summarize the following research findings for a general audience"],
+            )
+        ],
+        securitySchemes={"bearer": HTTPAuthSecurityScheme(scheme="bearer")},
+        security=[{"bearer": []}],
+    ),
+    agent_executor=GoogleADKAgentExecutor(agent),
+    context_builder=JWTCallContextBuilder(_a2a_jwt_manager),
 )
 
 # Register middleware as ASGI-http middleware functions (not classes), so we use
@@ -159,7 +200,7 @@ async def invoke(request: InvokeRequest) -> InvokeResponse:
             span.set_attribute("error.message", str(e))
 
             logger.error("agent_invocation_failed", error=str(e))
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @app.get("/sessions/{session_id}/history")

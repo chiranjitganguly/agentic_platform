@@ -9,13 +9,39 @@ description = "Sample agent using Google ADK (Agent Development Kit)"
 requires-python = ">=3.11"
 dependencies = [
     # Platform SDK (provides config, logging, observability, middleware, models, exceptions)
-    "platform-sdk @ file://./../../sdk/platform-sdk",
+    # Path corrected to 3 levels up: services/sample-agents/google-adk-agent
+    # is 3 directories below repo root, same as every other service.
+    "platform-sdk",
     # Web framework
     "fastapi>=0.104.0",
     "uvicorn[standard]>=0.24.0",
-    # Google ADK specific
-    "google-ai-sdk>=0.1.0",
+    # Google ADK specific. The real PyPI package is "google-adk", not
+    # "google-ai-sdk" (which doesn't exist) -- confirmed by reproduction:
+    # `uv lock` failed with "google-ai-sdk was not found in the package
+    # registry". The actual ADK import in src/agent.py is currently
+    # commented out (no code path uses this package yet), so this pin is
+    # a placeholder for when that integration is implemented, not a
+    # verified-compatible version.
+    "google-adk>=0.1.0",
     "google-auth>=2.25.0",
+    # A2A (Agent2Agent) protocol support
+    "a2a-sdk>=0.2.16,<1.0.0",
     # Metrics
     "prometheus-client>=0.19.0",
 ]
+
+[tool.hatch.build.targets.wheel]
+# Without this, Hatchling can't determine what to ship in the wheel: it
+# looks for a directory matching the normalized project name (e.g.
+# "agent_registry"), which doesn't exist here -- every service uses a
+# plain `src/` layout instead. Confirmed by reproduction: `uv sync`
+# failed with "Unable to determine which files to ship inside the wheel".
+packages = ["src"]
+
+[tool.uv.sources]
+# A raw PEP 508 `file://../../sdk/platform-sdk` direct reference in
+# [project.dependencies] is not supported by uv for relative paths (open
+# uv issue astral-sh/uv#13067 -- confirmed by reproduction: `uv lock`
+# fails with "relative path without a working directory"). uv's own
+# [tool.uv.sources] path syntax does resolve relative paths correctly.
+platform-sdk = { path = "../../../sdk/platform-sdk" }

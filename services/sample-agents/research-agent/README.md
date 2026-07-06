@@ -105,6 +105,37 @@ curl -X POST http://localhost:8000/invoke \
 curl http://localhost:8000/metrics
 ```
 
+### A2A (Agent2Agent) Protocol Endpoints
+
+In addition to the endpoints above, this agent is discoverable and
+callable via the standard [A2A protocol](../../../sdk/platform-sdk/README.md#a2a-agent2agent-protocol-support),
+letting other agents (on this platform or elsewhere) call it without
+knowing about `/invoke`'s specific request shape.
+
+```bash
+# Discovery (always public, no auth required)
+curl http://localhost:8000/.well-known/agent.json
+
+# Invocation requires a bearer token signed with the same SECRET_KEY
+# this agent was started with (see src/a2a_executor.py for the executor
+# that bridges A2A tasks to ResearchGraph.invoke())
+curl -X POST http://localhost:8000/ \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <jwt>" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": "1",
+    "method": "message/stream",
+    "params": {
+      "message": {"role": "user", "parts": [{"kind": "text", "text": "research query here"}], "messageId": "m1"}
+    }
+  }'
+```
+
+See `demo_a2a_two_agents.py` in this directory for a full working
+example of this agent's A2A output being handed to the Google ADK
+Agent for summarization.
+
 ## Code Structure
 
 ### Main Components

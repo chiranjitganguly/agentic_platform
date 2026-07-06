@@ -1,0 +1,1 @@
+export { McpRegistryPage } from './McpRegistryPage';

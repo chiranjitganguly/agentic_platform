@@ -32,26 +32,52 @@ services:
   # ============================================================================
 
   postgres:
-    image: pgvector/pgvector:pg16-alpine
+    # pgvector/pgvector does not publish an Alpine-tagged pg16 image
+    # (only Debian-based tags exist); pg16-alpine returns "manifest not
+    # found" on pull, confirmed by reproduction. Pinned to the real tag.
+    image: pgvector/pgvector:pg16
     container_name: agent-platform-postgres
     hostname: postgres
     environment:
       POSTGRES_USER: agent_user
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-password}
       POSTGRES_DB: agent_platform
-      POSTGRES_INITDB_ARGS: |
-        -c max_connections=100
-        -c shared_buffers=256MB
-        -c effective_cache_size=512MB
-        -c maintenance_work_mem=64MB
-        -c checkpoint_completion_target=0.9
-        -c wal_buffers=16MB
-        -c default_statistics_target=100
-        -c random_page_cost=1.1
-        -c effective_io_concurrency=200
-        -c work_mem=2560kB
-        -c min_wal_size=1GB
-        -c max_wal_size=4GB
+    # These are postgresql.conf runtime settings, not initdb arguments --
+    # POSTGRES_INITDB_ARGS (env var above, now removed) passes its value
+    # straight to the `initdb` command as flags, and `-c max_connections=100`
+    # etc. is not valid initdb syntax. That silently broke initdb partway
+    # through (see docker logs: "line 93: -c: command not found" right
+    # after "syncing data to disk"), which left a directory that *looked*
+    # initialized to the entrypoint, so /docker-entrypoint-initdb.d/init.sql
+    # was never run and the agent_platform/backstage/temporal/etc databases
+    # never got created. `command` + postgres's `-c` flag is the correct
+    # way to pass these as server runtime config instead.
+    command:
+      - postgres
+      - -c
+      - max_connections=100
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=512MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - wal_buffers=16MB
+      - -c
+      - default_statistics_target=100
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=200
+      - -c
+      - work_mem=2560kB
+      - -c
+      - min_wal_size=1GB
+      - -c
+      - max_wal_size=4GB
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
@@ -107,7 +133,12 @@ services:
       - gateways
 
   minio:
-    image: minio/minio:alpine
+    # minio/minio does not publish an Alpine-tagged image; the official
+    # image is already a minimal build with no Alpine variant, so
+    # minio/minio:alpine returns "manifest not found" on pull, confirmed
+    # by reproduction. Pinned to a concrete release tag instead of
+    # floating :latest, consistent with other image pins in this file.
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
     container_name: agent-platform-minio
     hostname: minio
     environment:
@@ -138,13 +169,40 @@ services:
   # PLATFORM - Kafka (KRaft), Temporal, Vault, Backstage
   # ============================================================================
 
+  # Docker creates named volumes owned by root. confluentinc/cp-kafka runs
+  # as non-root (appuser, uid 1000) and fails with "Permission denied"
+  # writing to /tmp/kraft-combined-logs on a fresh volume. This one-shot
+  # init container chowns the volume to uid 1000 before kafka starts.
+  kafka-data-init:
+    image: busybox:latest
+    container_name: agent-platform-kafka-data-init
+    command: ["chown", "-R", "1000:1000", "/data"]
+    volumes:
+      - kafka_data:/data
+    networks:
+      - agent-network
+    profiles:
+      - platform
+      - observability
+      - gateways
+
   kafka:
-    image: confluentinc/cp-kafka:7.5-alpine
+    # confluentinc/cp-kafka does not publish an Alpine-tagged image (only
+    # Ubuntu-based tags exist); 7.5-alpine returns "manifest not found" on
+    # pull. Pinned to the concrete 7.5.3 release instead.
+    image: confluentinc/cp-kafka:7.5.3
     container_name: agent-platform-kafka
     hostname: kafka
     environment:
       KAFKA_NODE_ID: 1
-      KAFKA_LISTEN_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      # The underlying broker property is "listener.security.protocol.map",
+      # so the Confluent image env var is KAFKA_LISTENER_..., not
+      # KAFKA_LISTEN_... (missing "-er"). The typo meant this variable was
+      # silently ignored, and PLAINTEXT_HOST (used below in KAFKA_LISTENERS/
+      # KAFKA_ADVERTISED_LISTENERS) had no security protocol defined, so
+      # Kafka refused to start with "No security protocol defined for
+      # listener PLAINTEXT_HOST".
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT"
       KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092"
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
@@ -165,8 +223,17 @@ services:
     ports:
       - "9092:9092"
       - "29092:29092"
+    depends_on:
+      kafka-data-init:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "kafka-broker-api-versions.sh", "--bootstrap-server=localhost:9092"]
+      # confluentinc/cp-kafka ships the CLI scripts without a .sh
+      # extension (kafka-broker-api-versions, not
+      # kafka-broker-api-versions.sh); the .sh name doesn't exist in
+      # this image, so the healthcheck always failed with "executable
+      # file not found in $PATH" and the container was permanently
+      # reported unhealthy despite the broker running correctly.
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server=localhost:9092"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -349,6 +416,13 @@ services:
       - agent-network
     restart: unless-stopped
     profiles:
+      # platform-api, agent-registry, and mcp-registry all depend on jaeger
+      # (their OTEL_EXPORTER_OTLP_ENDPOINT points at it) and are enabled by
+      # the "platform" profile, so jaeger must be too, otherwise
+      # `docker compose --profile platform up` fails with "depends on
+      # undefined service jaeger" since Compose validates depends_on
+      # targets against the active profile set.
+      - platform
       - observability
       - gateways
 
@@ -400,6 +474,7 @@ services:
       AGENT_REGISTRY_URL: http://agent-registry:8000
       LITELLM_SERVICE_URL: http://litellm-service:8001
       MCP_GATEWAY_URL: http://mcp-gateway:8000
+      MCP_REGISTRY_URL: http://mcp-registry:8000
     ports:
       - "6000:6000"
     depends_on:
@@ -410,6 +485,8 @@ services:
       litellm-service:
         condition: service_healthy
       jaeger:
+        condition: service_healthy
+      mcp-registry:
         condition: service_healthy
     networks:
       - agent-network
@@ -468,6 +545,12 @@ services:
       LITELLM_CACHE_TTL: ${LITELLM_CACHE_TTL:-3600}
       LITELLM_LOG_TOKENS: ${LITELLM_LOG_TOKENS:-true}
       LITELLM_TIMEOUT: ${LITELLM_TIMEOUT:-30}
+      # Langfuse (LLM observability) - disabled by default; set
+      # LANGFUSE_ENABLED=true and the two keys below to turn it on
+      LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+      LANGFUSE_HOST: http://langfuse:3000
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
     ports:
       - "8001:8001"
     depends_on:
@@ -485,9 +568,31 @@ services:
     profiles:
       - gateways
 
+  echo-tools-mcp-server:
+    build:
+      context: ./services/sample-mcp-servers/echo-tools
+      dockerfile: Dockerfile
+    container_name: agent-platform-echo-tools-mcp-server
+    hostname: echo-tools-mcp-server
+    environment:
+      MCP_SERVER_API_KEY: ${MCP_SERVER_API_KEY:-dev-mcp-server-key}
+    ports:
+      - "8020:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - agent-network
+    restart: unless-stopped
+    profiles:
+      - gateways
+
   mcp-gateway:
     build:
-      context: ./services/gateways/mcp-gateway
+      context: ./services/data-plane/mcp-gateway
       dockerfile: Dockerfile
     container_name: agent-platform-mcp-gateway
     hostname: mcp-gateway
@@ -497,13 +602,20 @@ services:
       PROMETHEUS_PORT: "8080"
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
-      DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
+      # JSON array of registered MCP servers; the gateway auto-discovers
+      # each server's tools on startup and on cache expiry (see
+      # src/registry.py). Add more entries here to register additional
+      # MCP servers without any gateway code changes.
+      MCP_SERVERS: >-
+        [{"id": "echo-tools", "url": "http://echo-tools-mcp-server:8000/mcp",
+        "api_key": "${MCP_SERVER_API_KEY:-dev-mcp-server-key}"}]
+      MCP_GATEWAY_API_KEY: ${MCP_GATEWAY_API_KEY:-}
     ports:
       - "8002:8000"
     depends_on:
-      postgres:
-        condition: service_healthy
       jaeger:
+        condition: service_healthy
+      echo-tools-mcp-server:
         condition: service_healthy
     networks:
       - agent-network
@@ -545,7 +657,7 @@ services:
 
   agent-registry:
     build:
-      context: ./services/platform/agent-registry
+      context: ./services/control-plane/agent-registry
       dockerfile: Dockerfile
     container_name: agent-platform-agent-registry
     hostname: agent-registry
@@ -581,7 +693,7 @@ services:
   # CONTROL PLANE - Backstage, MCP Registry
   # ============================================================================
   # NOTE: Agent Registry is defined once, above, under "AGENT REGISTRY" and
-  # built from services/platform/agent-registry (the real implementation).
+  # built from services/control-plane/agent-registry (the real implementation).
   # A duplicate `agent-registry` key previously existed here pointing at
   # services/control-plane/agent-registry, an empty stub with no src/main.py.
   # Docker Compose silently keeps the last-defined key on collision, which
@@ -600,8 +712,24 @@ services:
       POSTGRES_USER: agent_user
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-password}
       POSTGRES_DB: backstage
+      AGENT_REGISTRY_URL: http://agent-registry:8000
+      MCP_REGISTRY_URL: http://mcp-registry:8000
+      TEMPORAL_UI_URL: http://temporal-ui:8080
+      LANGFUSE_URL: http://langfuse:3000
+      LITELLM_SERVICE_URL: http://litellm-service:8001
+      TEMPORAL_UI_EXTERNAL_URL: http://localhost:8080
+      LANGFUSE_EXTERNAL_URL: http://localhost:3002
+      LITELLM_EXTERNAL_URL: http://localhost:8001
     ports:
       - "3000:3000"
+    volumes:
+      # TechDocs (generator.runIn: local) reads mkdocs.yml/docs/ straight
+      # from the repo via the `dir:.` techdocs-ref in catalog-info.yaml at
+      # repo root -- mounted read-only since the image only builds from
+      # services/control-plane/backstage, not the whole repo.
+      - ./docs:/repo/docs:ro
+      - ./mkdocs.yml:/repo/mkdocs.yml:ro
+      - ./catalog-info.yaml:/repo/catalog-info.yaml:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -635,6 +763,92 @@ services:
     networks:
       - agent-network
     restart: unless-stopped
+    profiles:
+      - platform
+      - observability
+      - gateways
+
+  # ============================================================================
+  # MEMORY SERVICE - Long-term memory, short-term memory, semantic search, session memory
+  # ============================================================================
+
+  memory-service:
+    build:
+      context: ./services/platform/memory-service
+      dockerfile: Dockerfile
+    container_name: agent-platform-memory-service
+    hostname: memory-service
+    environment:
+      DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
+      REDIS_URL: redis://:${REDIS_PASSWORD:-dev-password}@redis:6379
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+      LITELLM_SERVICE_URL: http://litellm-service:8001
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+    ports:
+      - "8007:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
+    networks:
+      - agent-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    profiles:
+      - platform
+      - observability
+      - gateways
+
+  # ============================================================================
+  # ARTIFACT SERVICE - Upload, download, artifact management, signed URLs, metadata
+  # ============================================================================
+
+  artifact-service:
+    build:
+      context: ./services/platform/artifact-service
+      dockerfile: Dockerfile
+    container_name: agent-platform-artifact-service
+    hostname: artifact-service
+    environment:
+      DATABASE_URL: postgresql://agent_user:${POSTGRES_PASSWORD:-dev-password}@postgres:5432/agent_platform
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-dev-password}
+      MINIO_BUCKET: ${MINIO_ARTIFACT_BUCKET:-agent-platform}
+      MINIO_SECURE: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JAEGER_AGENT_HOST: jaeger
+      JAEGER_AGENT_PORT: "6831"
+    ports:
+      - "8008:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
+    networks:
+      - agent-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     profiles:
       - platform
       - observability
@@ -688,9 +902,9 @@ services:
       # Previously pointed at services/data-plane/workflow-engine, a 112-line
       # stub with only health/metrics endpoints and no Temporal workflows,
       # activities, worker, or client. The real implementation lives at
-      # services/platform/workflow-engine (workflows, activities, worker,
+      # services/data-plane/workflow-engine (workflows, activities, worker,
       # client, and a full FastAPI management API) but was never wired here.
-      context: ./services/platform/workflow-engine
+      context: ./services/data-plane/workflow-engine
       dockerfile: Dockerfile
     container_name: agent-platform-workflow-engine
     hostname: workflow-engine
@@ -739,6 +953,11 @@ services:
       JAEGER_AGENT_PORT: "6831"
       LITELLM_SERVICE_URL: http://litellm-service:8001
       MCP_GATEWAY_URL: http://mcp-gateway:8000
+      # Shared across every agent so A2A bearer tokens issued by one
+      # agent verify correctly at another (see JWTCallContextBuilder /
+      # build_authenticated_headers in platform_sdk.a2a_support).
+      SECRET_KEY: ${SECRET_KEY:-dev-secret-change-in-production}
+      A2A_AGENT_URL: http://google-adk-agent:8000/
     ports:
       - "8010:8000"
     depends_on:
@@ -765,6 +984,11 @@ services:
       JAEGER_AGENT_PORT: "6831"
       LITELLM_SERVICE_URL: http://litellm-service:8001
       MCP_GATEWAY_URL: http://mcp-gateway:8000
+      # Shared across every agent so A2A bearer tokens issued by one
+      # agent verify correctly at another (see JWTCallContextBuilder /
+      # build_authenticated_headers in platform_sdk.a2a_support).
+      SECRET_KEY: ${SECRET_KEY:-dev-secret-change-in-production}
+      A2A_AGENT_URL: http://research-agent:8000/
     ports:
       - "8011:8000"
     depends_on:
@@ -804,4 +1028,8 @@ networks:
   agent-network:
     driver: bridge
     driver_opts:
-      com.docker.network.bridge.name: br-agent-platform
+      # Linux limits network interface names to 15 characters (IFNAMSIZ).
+      # "br-agent-platform" is 17 characters and makes the Docker daemon
+      # fail network creation with "numerical result out of range" on
+      # every `docker compose up`. Shortened to fit the limit.
+      com.docker.network.bridge.name: br-agentplat

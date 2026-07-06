@@ -2,7 +2,7 @@
 
 import httpx
 from typing import Optional
-from fastapi import FastAPI, Request, HTTPException, status
+from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import StreamingResponse
 from prometheus_client import REGISTRY, generate_latest
 
@@ -22,7 +22,6 @@ from src.api import router as routes_router
 
 settings = Settings()
 setup_logging(settings.log_level, settings.log_format)
-setup_observability(settings)
 
 logger = get_logger(__name__)
 gateway_config = get_gateway_config()
@@ -36,6 +35,7 @@ app = FastAPI(
     redoc_url="/gateway/redoc",
     openapi_url="/gateway/openapi.json",
 )
+setup_observability(settings, app=app)
 
 # Register middleware as ASGI-http middleware functions (not classes), so we use
 # app.middleware("http") instead of add_middleware(). Execution wraps in reverse
@@ -59,9 +59,7 @@ async def startup_event() -> None:
         async with httpx.AsyncClient(timeout=5.0) as client:
             for service_name, service_config in gateway_config.services.items():
                 try:
-                    response = await client.get(
-                        f"{service_config.base_url}{service_config.health_check_path}"
-                    )
+                    response = await client.get(f"{service_config.base_url}{service_config.health_check_path}")
                     if response.status_code == 200:
                         logger.info("service_healthy", service=service_name)
                     else:
@@ -122,6 +120,9 @@ async def gateway_route(request: Request, path: str) -> StreamingResponse:
         elif path.startswith("llm/"):
             service_name = "litellm"
             target_path = path.replace("llm/", "", 1)
+        elif path.startswith("mcp-registry/"):
+            service_name = "mcp-registry"
+            target_path = path.replace("mcp-registry/", "", 1)
         elif path.startswith("mcp/"):
             service_name = "mcp-gateway"
             target_path = path.replace("mcp/", "", 1)
@@ -212,9 +213,7 @@ async def readiness() -> dict:
         async with httpx.AsyncClient(timeout=5.0) as client:
             for service_name, service_config in gateway_config.services.items():
                 try:
-                    response = await client.get(
-                        f"{service_config.base_url}{service_config.health_check_path}"
-                    )
+                    response = await client.get(f"{service_config.base_url}{service_config.health_check_path}")
                     upstream_status[service_name] = response.status_code == 200
                 except Exception:
                     upstream_status[service_name] = False

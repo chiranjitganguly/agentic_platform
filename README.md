@@ -632,7 +632,7 @@ services/platform/api/
 
 Complete agent discovery and management system enabling agents to register, be discovered, and be managed across the platform.
 
-**Location:** `services/platform/agent-registry/`  
+**Location:** `services/control-plane/agent-registry/`  
 **Port:** 8003 (host) → 8000 (container)  
 **Type:** FastAPI + SQLAlchemy + PostgreSQL  
 **Language:** Python 3.11  
@@ -1158,7 +1158,7 @@ cd services/platform/api
 pytest tests/
 
 # Agent Registry tests
-cd services/platform/agent-registry
+cd services/control-plane/agent-registry
 pytest tests/
 
 # Platform SDK tests
@@ -1315,7 +1315,7 @@ docker compose --profile platform up -d
 pytest --cov=services --cov-report=html
 
 # Start service locally
-cd services/platform/agent-registry
+cd services/control-plane/agent-registry
 python -m uvicorn src.main:app --reload
 
 # View logs
@@ -1390,14 +1390,13 @@ API_TIMEOUT=60
 ### Project Documentation
 
 - **[CLAUDE.md](CLAUDE.md)** — Development guidance for Claude Code
-- **[DOCKER_COMPOSE.md](DOCKER_COMPOSE.md)** — Docker Compose detailed guide
+- **[STRUCTURE.md](docs/STRUCTURE.md)** — Repository layout, service ports, deployment paths
 - **[ARCHITECTURE.md](docs/ARCHITECTURE.md)** — System architecture
-- **[API.md](docs/API.md)** — API reference
 
 ### Service Documentation
 
 - **[Platform API README](services/platform/api/README.md)**
-- **[Agent Registry README](services/platform/agent-registry/README.md)**
+- **[Agent Registry README](services/control-plane/agent-registry/README.md)**
 - **[Platform SDK README](sdk/platform-sdk/README.md)**
 - **[Google ADK Agent README](services/sample-agents/google-adk-agent/README.md)**
 - **[Research Agent README](services/sample-agents/research-agent/README.md)**

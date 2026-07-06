@@ -1,10 +1,12 @@
 """LiteLLM Service API routes."""
 
+from typing import Optional
+
 from fastapi import APIRouter, HTTPException, Depends
 from prometheus_client import Counter, Histogram
 
 from platform_sdk import get_logger, tracer
-from src.config import get_litellm_config, LiteLLMConfig
+from src.config import get_litellm_config
 from src.models import CompletionRequest, CompletionResponse, EmbeddingRequest, EmbeddingResponse, HealthResponse
 from src.api.llm_manager import LLMManager
 

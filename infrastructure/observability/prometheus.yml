@@ -64,6 +64,30 @@ scrape_configs:
       - targets: ["research-agent:8000"]
     metrics_path: /metrics
 
+  # API Gateway
+  - job_name: api-gateway
+    static_configs:
+      - targets: ["api-gateway:6000"]
+    metrics_path: /metrics
+
+  # Platform API
+  - job_name: platform-api
+    static_configs:
+      - targets: ["platform-api:8000"]
+    metrics_path: /metrics
+
+  # Memory Service
+  - job_name: memory-service
+    static_configs:
+      - targets: ["memory-service:8000"]
+    metrics_path: /metrics
+
+  # Artifact Service
+  - job_name: artifact-service
+    static_configs:
+      - targets: ["artifact-service:8000"]
+    metrics_path: /metrics
+
   # PostgreSQL (via postgres exporter if available)
   # - job_name: postgres
   #   static_configs:

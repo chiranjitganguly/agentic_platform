@@ -1,27 +1,35 @@
 """FastAPI application for Research Agent."""
 
+import os
 import time
-from fastapi import FastAPI, HTTPException
-from prometheus_client import Counter, Histogram
 
+from a2a.types import AgentCapabilities, AgentSkill, HTTPAuthSecurityScheme
+from a2a.types import AgentCard as A2AAgentCard
+from fastapi import FastAPI, HTTPException
 from platform_sdk import (
+    HealthResponse as SDKHealthResponse,
+)
+from platform_sdk import (
+    InvalidRequestError,
+    JWTCallContextBuilder,
+    JWTManager,
     Settings,
+    correlation_id_middleware,
+    error_handler_middleware,
     get_logger,
+    mount_a2a,
     setup_logging,
     setup_observability,
     tracer,
-    error_handler_middleware,
-    correlation_id_middleware,
-    InvalidRequestError,
-    HealthResponse as SDKHealthResponse,
 )
+from prometheus_client import Counter, Histogram
 
+from src.a2a_executor import ResearchAgentExecutor
 from src.graph import ResearchGraph
-from src.models import AgentCard, InvokeRequest, InvokeResponse, HealthResponse
+from src.models import AgentCard, InvokeRequest, InvokeResponse
 
 settings = Settings()
 setup_logging(settings.log_level, settings.log_format)
-setup_observability(settings)
 
 logger = get_logger(__name__)
 
@@ -31,6 +39,51 @@ app = FastAPI(
     title="Research Agent",
     description="Research agent using LangGraph for multi-step agentic reasoning",
     version="0.1.0",
+)
+setup_observability(settings, app=app)
+
+# A2A (Agent2Agent) protocol support. Mounted alongside the existing REST
+# endpoints below (GET /card, POST /invoke) rather than replacing them --
+# a2a-sdk's routes are GET /.well-known/agent.json and POST /, neither of
+# which collides with this app's existing routes (confirmed: FastAPI
+# dispatches by method+path, and GET / here is a different route than
+# a2a-sdk's POST /).
+#
+# Note: a2a.types.AgentCard is NOT the same type as src.models.AgentCard
+# (the platform's own Agent Registry card format, served at GET /card).
+# They coexist deliberately: /card is this platform's discovery format,
+# /.well-known/agent.json is the standard A2A discovery format that any
+# A2A-compliant client (not just this platform) can use.
+_a2a_agent_url = os.getenv("A2A_AGENT_URL", "http://research-agent:8000/")
+_a2a_jwt_manager = JWTManager(settings)
+
+mount_a2a(
+    app,
+    agent_card=A2AAgentCard(
+        name="Research Agent",
+        description=(
+            "Research agent using LangGraph for multi-step agentic reasoning. "
+            "Performs iterative research and analysis to answer complex questions."
+        ),
+        url=_a2a_agent_url,
+        version="0.1.0",
+        capabilities=AgentCapabilities(streaming=True),
+        defaultInputModes=["text"],
+        defaultOutputModes=["text"],
+        skills=[
+            AgentSkill(
+                id="research",
+                name="Research and Analysis",
+                description="Performs iterative research on a topic and synthesizes findings into an analysis",
+                tags=["research", "analysis", "reasoning"],
+                examples=["Research the impact of renewable energy on grid stability"],
+            )
+        ],
+        securitySchemes={"bearer": HTTPAuthSecurityScheme(scheme="bearer")},
+        security=[{"bearer": []}],
+    ),
+    agent_executor=ResearchAgentExecutor(graph),
+    context_builder=JWTCallContextBuilder(_a2a_jwt_manager),
 )
 
 # Register middleware as ASGI-http middleware functions (not classes), so we use
@@ -165,7 +218,7 @@ async def invoke(request: InvokeRequest) -> InvokeResponse:
             span.set_attribute("error.message", str(e))
 
             logger.error("research_failed", error=str(e))
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @app.get("/metrics")

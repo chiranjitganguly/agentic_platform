@@ -1,5 +1,6 @@
 """Tracing utilities and decorators."""
 
+import asyncio
 from contextlib import asynccontextmanager, contextmanager
 from functools import wraps
 from typing import Any, AsyncIterator, Generator, Optional
@@ -79,6 +80,3 @@ def traced(name: Optional[str] = None, attributes: Optional[dict[str, Any]] = No
         return wrapper
 
     return decorator
-
-
-import asyncio

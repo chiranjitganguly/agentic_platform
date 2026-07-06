@@ -40,9 +40,9 @@ class ResearchTools:
 
             results = [
                 {
-                    "title": f"Result {i+1} about {query}",
-                    "snippet": f"Snippet about {query} from source {i+1}",
-                    "url": f"https://example.com/result/{i+1}",
+                    "title": f"Result {i + 1} about {query}",
+                    "snippet": f"Snippet about {query} from source {i + 1}",
+                    "url": f"https://example.com/result/{i + 1}",
                 }
                 for i in range(max_results)
             ]
@@ -73,9 +73,7 @@ class ResearchTools:
             # Simulate synthesis
             await asyncio.sleep(0.3)
 
-            analysis = f"Synthesized analysis of {len(findings)} findings: " + " ".join(
-                findings[:2]
-            )
+            analysis = f"Synthesized analysis of {len(findings)} findings: " + " ".join(findings[:2])
 
             logger.info("Synthesis completed", analysis_length=len(analysis))
             return analysis

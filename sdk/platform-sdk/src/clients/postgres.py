@@ -2,9 +2,8 @@
 
 from typing import AsyncGenerator
 
-from sqlalchemy import create_engine
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from platform_sdk.config import Settings
 from platform_sdk.logging import get_logger
@@ -40,7 +39,7 @@ class PostgreSQLPool:
             pool_pre_ping=self.settings.database_pool_pre_ping,
         )
 
-        self.async_session_maker = sessionmaker(
+        self.async_session_maker = async_sessionmaker(
             self.engine,
             class_=AsyncSession,
             expire_on_commit=False,
@@ -86,7 +85,13 @@ class PostgreSQLPool:
                 return False
 
             async with self.engine.begin() as conn:
-                await conn.execute("SELECT 1")
+                # SQLAlchemy 2.0 rejects raw strings passed to execute()
+                # with "Not an executable object: 'SELECT 1'" -- confirmed
+                # by reproduction against a real Postgres instance. Every
+                # call here previously raised internally and was silently
+                # swallowed by the except below, so this always reported
+                # unhealthy regardless of actual connectivity.
+                await conn.execute(text("SELECT 1"))
             return True
         except Exception as e:
             logger.error("PostgreSQL health check failed", error=str(e))

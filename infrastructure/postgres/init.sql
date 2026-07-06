@@ -1,18 +1,39 @@
 -- PostgreSQL initialization script for Agent Platform
 -- Runs on first startup to create databases and extensions
+--
+-- Two bugs fixed here (confirmed by reproduction against the real
+-- pgvector/pgvector:pg16 image, the image this project actually uses):
+--   1. `CREATE EXTENSION IF NOT EXISTS pgvector;` fails with "extension
+--      'pgvector' is not available" -- pgvector is the Docker image
+--      name, but the SQL extension itself is named `vector`.
+--   2. `CREATE DATABASE IF NOT EXISTS ...;` is not valid PostgreSQL
+--      syntax at all (raises a syntax error); Postgres has no built-in
+--      IF NOT EXISTS for CREATE DATABASE. The standard workaround is a
+--      psql \gexec trick: SELECT a CREATE DATABASE statement only when
+--      the database doesn't already exist in pg_database, then execute
+--      the generated statement.
+--
+-- POSTGRES_DB=agent_platform means this script already runs while
+-- connected to the agent_platform database (docker-entrypoint-initdb.d
+-- scripts connect to whatever POSTGRES_DB is set to), so agent_platform
+-- itself needs no CREATE DATABASE at all.
 
--- Create extension for pgvector (for embeddings)
-CREATE EXTENSION IF NOT EXISTS pgvector;
+SELECT 'CREATE DATABASE backstage'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'backstage')\gexec
 
--- Create databases
-CREATE DATABASE IF NOT EXISTS agent_platform;
-CREATE DATABASE IF NOT EXISTS backstage;
-CREATE DATABASE IF NOT EXISTS temporal;
-CREATE DATABASE IF NOT EXISTS litellm;
-CREATE DATABASE IF NOT EXISTS langfuse;
+SELECT 'CREATE DATABASE temporal'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'temporal')\gexec
 
--- Connect to agent_platform and set up schema
-\c agent_platform
+SELECT 'CREATE DATABASE litellm'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'litellm')\gexec
+
+SELECT 'CREATE DATABASE langfuse'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'langfuse')\gexec
+
+-- Already connected to agent_platform (see note above). Enable pgvector
+-- here since this is the database the memory service (and any other
+-- service needing embeddings) actually uses.
+CREATE EXTENSION IF NOT EXISTS vector;
 
 -- Create tables for agents
 CREATE TABLE IF NOT EXISTS agents (

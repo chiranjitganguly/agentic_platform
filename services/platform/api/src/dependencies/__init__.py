@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
-from platform_sdk import get_logger, tracer
+from platform_sdk import get_logger
 
 logger = get_logger(__name__)
 

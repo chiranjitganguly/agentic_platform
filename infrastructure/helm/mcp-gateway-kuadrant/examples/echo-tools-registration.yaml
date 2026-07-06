@@ -1,0 +1,40 @@
+# Example MCPServerRegistration + HTTPRoute wiring this platform's
+# services/sample-mcp-servers/echo-tools into the production Kuadrant MCP
+# Gateway. Requires echo-tools to already be deployed as a Kubernetes
+# Service in this cluster (not covered here -- this repo currently only
+# ships a Dockerfile/docker-compose entry for echo-tools, no k8s manifests;
+# see infrastructure/kubernetes/README.md for that gap).
+#
+# Apply with: kubectl apply -f echo-tools-registration.yaml -n mcp-system
+
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: echo-tools-route
+  namespace: mcp-system
+spec:
+  parentRefs:
+    - name: agent-platform-gateway
+      namespace: gateway-system
+      sectionName: mcp
+  rules:
+    - backendRefs:
+        - name: echo-tools
+          port: 8000
+---
+apiVersion: mcp.kuadrant.io/v1alpha1
+kind: MCPServerRegistration
+metadata:
+  name: echo-tools
+  namespace: mcp-system
+spec:
+  # Tool names from this server are exposed to clients prefixed with
+  # this string (e.g. "echo_echo") to avoid collisions with tools from
+  # other registered MCP servers.
+  prefix: "echo_"
+  category:
+    - sample
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: HTTPRoute
+    name: echo-tools-route

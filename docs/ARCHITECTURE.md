@@ -1,9 +1,10 @@
+
 # Enterprise Agent Platform - System Architecture
 
 Comprehensive documentation of the system design, components, interactions, and deployment patterns for the Enterprise Agent Platform.
 
-**Last Updated:** July 5, 2026  
-**Version:** 0.3.0  
+**Last Updated:** July 5, 2026
+**Version:** 0.3.0
 **Status:** Production-Ready (Core Services + API Gateway + LiteLLM)
 
 ---
@@ -130,7 +131,7 @@ Comprehensive documentation of the system design, components, interactions, and 
   - Health checks (liveness/readiness)
   - Metrics export
   - OpenAPI documentation
-  
+
 - **Agent Registry** (Port 8003)
   - Agent registration & discovery
   - Version management
@@ -219,9 +220,9 @@ Comprehensive documentation of the system design, components, interactions, and 
 
 ### API Gateway Service
 
-**Location:** services/gateways/api-gateway/  
-**Port:** 6000 (ENTRY POINT)  
-**Technology:** FastAPI + Python 3.11  
+**Location:** services/gateways/api-gateway/
+**Port:** 6000 (ENTRY POINT)
+**Technology:** FastAPI + Python 3.11
 **Purpose:** Central routing and orchestration layer
 
 **Key Features:**
@@ -241,9 +242,9 @@ Comprehensive documentation of the system design, components, interactions, and 
 
 ### LiteLLM Service
 
-**Location:** services/gateways/litellm-service/  
-**Port:** 8001  
-**Technology:** FastAPI + Python 3.11  
+**Location:** services/gateways/litellm-service/
+**Port:** 8001
+**Technology:** FastAPI + Python 3.11
 **Purpose:** Provider-agnostic LLM access with intelligent selection and fallback
 
 **Supported Providers:**
@@ -287,9 +288,9 @@ Comprehensive documentation of the system design, components, interactions, and 
 
 ### Platform API Service
 
-**Location:** services/platform/api/  
-**Port:** 7000  
-**Technology:** FastAPI + Python 3.11  
+**Location:** services/platform/api/
+**Port:** 7000
+**Technology:** FastAPI + Python 3.11
 **Purpose:** Foundation API infrastructure (accessed via Gateway at port 6000)
 
 **Key Features:**
@@ -302,9 +303,9 @@ Comprehensive documentation of the system design, components, interactions, and 
 
 ### Agent Registry Service
 
-**Location:** services/platform/agent-registry/  
-**Port:** 8003  
-**Technology:** FastAPI + SQLAlchemy + PostgreSQL  
+**Location:** services/control-plane/agent-registry/
+**Port:** 8003
+**Technology:** FastAPI + SQLAlchemy + PostgreSQL
 **Purpose:** Agent discovery and lifecycle management (accessed via Gateway at port 6000)
 
 **Endpoints:** 12+ REST endpoints for:
@@ -419,31 +420,31 @@ helm install agent-platform ./infrastructure/helm/ \
 
 ### Why PostgreSQL + SQLAlchemy?
 
-✅ Strong consistency for agent metadata  
-✅ ACID transactions  
-✅ pgvector for embeddings  
-✅ Mature Python ORM  
+✅ Strong consistency for agent metadata
+✅ ACID transactions
+✅ pgvector for embeddings
+✅ Mature Python ORM
 
 ### Why LiteLLM Service?
 
-✅ Provider abstraction  
-✅ Cost tracking & quotas  
-✅ Fallback strategy  
-✅ Centralized logging  
+✅ Provider abstraction
+✅ Cost tracking & quotas
+✅ Fallback strategy
+✅ Centralized logging
 
 ### Why Temporal for Workflows?
 
-✅ Durable execution  
-✅ Compensation logic  
-✅ Time-based scheduling  
-✅ Strong consistency  
+✅ Durable execution
+✅ Compensation logic
+✅ Time-based scheduling
+✅ Strong consistency
 
 ### Why Kafka with KRaft?
 
-✅ Event durability  
-✅ Replay capability  
-✅ Topic partitioning  
-✅ KRaft removes Zookeeper  
+✅ Event durability
+✅ Replay capability
+✅ Topic partitioning
+✅ KRaft removes Zookeeper
 
 ---
 
@@ -571,6 +572,6 @@ helm install agent-platform ./infrastructure/helm/ \
 
 ---
 
-**Maintained By:** Engineering Team  
-**Last Updated:** July 5, 2026  
+**Maintained By:** Engineering Team
+**Last Updated:** July 5, 2026
 **Next Review:** August 5, 2026

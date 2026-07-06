@@ -1,183 +1,140 @@
-# Enterprise Agent Platform - Project Structure
+# Project Structure
 
-Comprehensive guide to the repository structure, file organization, and component layout.
-
-**Last Updated:** July 5, 2026  
-**Version:** 0.3.0
+This is the canonical reference for the repository layout. It reflects the
+actual current state of the repo — every path here exists and, unless marked
+WIP, is wired into `docker-compose.yml`. See `CLAUDE.md`'s "Project Structure"
+section for the same tree plus conventions for adding new services; this
+document goes one level deeper into what each existing service does and its
+port footprint.
 
 ---
 
-## Directory Overview
+## Top-level layout
 
 ```
 Agent_Platform/
-├── services/                    # Microservices (independent deployables)
-│   ├── gateways/               # Gateway services
-│   │   ├── api-gateway/        # Central request routing (Port 6000)
-│   │   └── litellm-service/    # Provider-agnostic LLM access (Port 8001)
-│   │
-│   ├── platform/               # Platform services
-│   │   ├── api/                # Platform API (Port 7000)
-│   │   └── agent-registry/     # Agent Registry (Port 8003)
-│   │
-│   └── sample-agents/          # Reference implementations
-│       ├── google-adk-agent/   # Google ADK example
-│       └── research-agent/     # LangGraph example
-│
-├── sdk/                         # Shared SDK
-│   └── platform-sdk/           # Core platform library (13 modules)
-│
-├── infrastructure/              # Infrastructure as Code
-│   ├── docker-compose.yml      # Local development
-│   ├── k8s/                    # Kubernetes manifests
-│   ├── helm/                   # Helm charts
-│   └── terraform/              # Infrastructure provisioning
-│
-├── docs/                        # Documentation
-│   ├── ARCHITECTURE.md         # System design
-│   ├── STRUCTURE.md            # This file
-│   └── API.md                  # API reference (planned)
-│
-├── tests/                       # Integration tests
-├── .github/                     # GitHub workflows
-├── pyproject.toml              # Root project config
-├── README.md                   # Project overview
-└── CLAUDE.md                   # Claude Code instructions
+├── docker-compose.yml           # Local development (root, not infrastructure/)
+├── services/
+├── infrastructure/
+├── sdk/
+├── docs/
+├── tests/
+└── .github/workflows/
 ```
 
----
+## services/
 
-## Service Locations & Ports
+### control-plane/ — discovery, registration, metadata
 
-### Gateway Services
-- **API Gateway** — `services/gateways/api-gateway/` (Port 6000)
-  - Universal request routing, rate limiting, health checks
-  
-- **LiteLLM Service** — `services/gateways/litellm-service/` (Port 8001)
-  - Provider-agnostic LLM access with 5 providers
+| Service | Host Port | Purpose |
+|---|---|---|
+| `backstage/` | 3000 | Backstage developer portal instance config |
+| `agent-registry/` | 8003 | Agent registration, discovery, versioning, health |
+| `mcp-registry/` | 8004 | MCP server/tool registration and search |
 
-### Platform Services
-- **Platform API** — `services/platform/api/` (Port 7000)
-  - Core infrastructure endpoints
-  
-- **Agent Registry** — `services/platform/agent-registry/` (Port 8003)
-  - Agent discovery & management with 12+ endpoints
+### data-plane/ — agent execution & routing
 
-### Sample Agents
-- **Google ADK Agent** — `services/sample-agents/google-adk-agent/` (Port 8010)
-- **Research Agent** — `services/sample-agents/research-agent/` (Port 8011)
+| Service | Host Port | Purpose |
+|---|---|---|
+| `agent-runtime/` | 8005 | Agent hosting/execution service |
+| `workflow-engine/` | 8006 | Temporal workflow integration (durability, compensation) |
+| `mcp-gateway/` | 8002 | Lightweight MCP routing gateway — **local/Docker Compose only**; see "MCP Gateway" below |
 
----
+### platform/ — cross-cutting platform capabilities
 
-## Key Files & Purposes
+| Service | Host Port | Purpose |
+|---|---|---|
+| `api/` | 7000 | Generic health/status/metrics API skeleton |
+| `memory-service/` | 8007 | Long-term memory, short-term memory (Redis), semantic search (pgvector), session memory |
+| `artifact-service/` | 8008 | Upload/download, presigned URLs, artifact metadata (Postgres catalog + MinIO storage) |
 
-### API Gateway (`services/gateways/api-gateway/`)
-- `src/main.py` — FastAPI app with universal routing
-- `src/config/__init__.py` — Service routing configuration
-- `src/api/__init__.py` — Gateway endpoints
-- `src/middleware/__init__.py` — Rate limiting & metrics
-- `docker-compose.yml` — Service definition
+### gateways/ — edge-facing ingress
 
-### LiteLLM Service (`services/gateways/litellm-service/`)
-- `src/main.py` — FastAPI app
-- `src/config/__init__.py` — Provider configuration
-- `src/providers/__init__.py` — 5 provider implementations
-- `src/api/llm_manager.py` — Provider selection & retry logic
-- `src/api/__init__.py` — OpenAI-compatible endpoints
+| Service | Host Port | Purpose |
+|---|---|---|
+| `api-gateway/` | 6000 | Central routing, rate limiting, request proxying |
+| `litellm-service/` | 8001 | LiteLLM proxy — the platform's only sanctioned path to LLM providers |
 
-### Agent Registry (`services/platform/agent-registry/`)
-- `src/main.py` — FastAPI app
-- `src/schemas/__init__.py` — Pydantic models (9 types)
-- `src/models/__init__.py` — SQLAlchemy ORM models
-- `src/database/__init__.py` — Database client & repository
-- `src/api/__init__.py` — 12+ REST endpoints
+### sample-agents/ and sample-mcp-servers/ — reference implementations
 
-### Platform SDK (`sdk/platform-sdk/src/`)
-- `config.py` — Settings management
-- `logging.py` — Structured logging
-- `observability.py` — OpenTelemetry setup
-- `models.py` — Common data models
-- `middleware.py` — Shared middleware
-- `clients/` — Database, cache, message clients
+| Service | Host Port | Purpose |
+|---|---|---|
+| `sample-agents/research-agent/` | 8011 | LangGraph reference agent |
+| `sample-agents/google-adk-agent/` | 8010 | Google ADK reference agent |
+| `sample-mcp-servers/echo-tools/` | — | Minimal example MCP server |
+
+Port numbers above are the actual `docker-compose.yml` host-side mappings —
+confirm against that file if in doubt, since it's the single source of truth
+for what's actually exposed and where.
 
 ---
 
-## Port Mapping
+## MCP Gateway: two implementations
 
-```
-6000  — API Gateway (PRIMARY ENTRY POINT)
-7000  — Platform API
-8001  — LiteLLM Service (LLM Provider Abstraction)
-8003  — Agent Registry
-8010  — Sample: Google ADK Agent
-8011  — Sample: Research Agent
-5432  — PostgreSQL
-6379  — Redis
-9000  — MinIO (S3)
-9092  — Kafka
-7233  — Temporal
-3000  — Backstage
-8200  — Vault
-9090  — Prometheus
-3001  — Grafana
-16686 — Jaeger
-3002  — Langfuse
-```
+The platform has **two separate MCP Gateway implementations**, selected by
+deployment target rather than a runtime flag:
+
+- **`services/data-plane/mcp-gateway/`** — FastAPI-based, runs in Docker
+  Compose, no Kubernetes dependency. This is what `docker compose --profile
+  gateways up` runs locally.
+- **[Kuadrant MCP Gateway](https://github.com/Kuadrant/mcp-gateway)** —
+  Envoy-based, deployed via `infrastructure/helm/mcp-gateway-kuadrant/`.
+  Requires a Kubernetes cluster with Gateway API and Istio already installed;
+  this is the production path.
+
+`.env`'s `MCP_GATEWAY_MODE` (`lite` | `kuadrant`) documents which one a given
+environment targets. No application code reads this variable — it exists so
+humans and CI know which deployment path (`docker compose up` vs `helm
+install`) is in play. Docker Compose never deploys Kuadrant; the Helm chart
+never deploys the lite gateway.
 
 ---
 
-## Service Dependencies (via Docker Compose)
+## infrastructure/
 
-```
-PostgreSQL, Redis, Kafka, Temporal (Infrastructure)
-    ↓
-Jaeger (Observability)
-    ↓
-Platform API, Agent Registry (Platform Services)
-    ↓
-LiteLLM Service (LLM Provider Abstraction)
-    ↓
-API Gateway (Request Router)
-```
+| Path | Status | Contents |
+|---|---|---|
+| `postgres/` | Complete | `init.sql` — pgvector extension, per-service database creation |
+| `temporal/` | Complete | `dynamicconfig/` for the Temporal server |
+| `observability/` | Complete | Prometheus scrape config, Grafana datasources/dashboards |
+| `helm/` | **WIP** | Root `Chart.yaml`/`values.yaml` declare Bitnami subchart dependencies (postgres/redis/minio) only — no per-service templates exist yet. `mcp-gateway-kuadrant/` is the one complete chart (wraps the upstream Kuadrant OCI chart). |
+| `kubernetes/` | **WIP** | Only a README describing an intended `base/`/`overlays/`/`namespaces/` kustomize layout — none of those directories exist yet. |
+| `terraform/` | Optional | Not required for local or the current deployment path |
+| `docker/` | Empty | Reserved for shared Docker assets; nothing here yet |
 
-The API Gateway waits for all services to be healthy before accepting requests.
+Don't assume `helm/` or `kubernetes/` reflect a working deployment path beyond
+what's explicitly listed as complete above — they're partially-scaffolded,
+not silently broken versions of a finished setup.
 
----
+## sdk/
 
-## Configuration Files
+| Path | Purpose |
+|---|---|
+| `platform-sdk/` | Shared async clients (Postgres, Redis, Kafka, MinIO, LiteLLM), middleware (correlation ID, error handling), config (`Settings`), structured logging, OpenTelemetry setup. Every service depends on this via a `file://` path dependency in its `pyproject.toml`. |
+| `agent-sdk/` | Helpers, base classes, and decorators specifically for building LangGraph/ADK agents (distinct from platform-sdk's service-level concerns). |
 
-- `.env.example` — Environment variable template
-- `docker-compose.yml` — Service orchestration (22+ services)
-- `pyproject.toml` — Root project config (dependencies, tools)
-- `uv.lock` — Locked dependencies for reproducibility
-- `.pre-commit-config.yaml` — Pre-commit hooks
-- `.gitignore` — Git ignore rules
+## docs/
 
----
+| File | Purpose |
+|---|---|
+| `STRUCTURE.md` | This file — canonical repo layout reference |
+| `ARCHITECTURE.md` | System design, component interactions, deployment patterns |
 
-## Quick Facts
+## tests/
 
-**Lines of Code:**
-- Platform SDK: 1000+
-- API Gateway: 600+
-- LiteLLM Service: 1500+
-- Agent Registry: 900+
-- Platform API: 400+
-- Total Service Code: 5000+
-
-**Documentation:**
-- README.md: 1400+ lines
-- ARCHITECTURE.md: 600+ lines
-- STRUCTURE.md: 300+ lines (this file)
-- Service READMEs: 2000+ combined
-
-**Testing:**
-- Test files: 5+
-- Integration tests: Complete
-- Unit tests: Ready
-- Type coverage: 100% (mypy strict)
+Cross-service integration tests that exercise multiple services together
+(as opposed to each service's own `tests/` directory, which covers that
+service in isolation).
 
 ---
 
-**Last Updated:** July 5, 2026  
-**Maintained By:** Engineering Team
+## Known naming/placement notes
+
+- `services/platform/api` (generic skeleton) and `services/gateways/api-gateway`
+  (real routing gateway) are genuinely different services, not duplicates —
+  don't confuse them by name.
+- Categories are assigned by function, not by "where it was easiest to add
+  at the time": control-plane = discovery/metadata, data-plane = execution/
+  routing, platform = cross-cutting capabilities, gateways = edge ingress.
+  When adding a new service, place it by what it *does*, and update this
+  file and `CLAUDE.md`'s tree in the same change.

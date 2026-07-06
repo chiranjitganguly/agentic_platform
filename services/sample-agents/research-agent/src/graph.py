@@ -8,7 +8,6 @@ from opentelemetry import trace
 
 from src.config import Settings
 from src.models import ResearchState
-from src.tools import research_tools
 
 logger = structlog.get_logger(__name__)
 tracer = trace.get_tracer(__name__)
@@ -135,24 +134,37 @@ class ResearchGraph:
             logger.info("Deciding", iteration=state["iteration"])
 
             # Simple decision logic for demo
-            state["messages"].append({
-                "role": "assistant",
-                "content": f"Iteration {state['iteration']}: Evaluated findings.",
-            })
+            state["messages"].append(
+                {
+                    "role": "assistant",
+                    "content": f"Iteration {state['iteration']}: Evaluated findings.",
+                }
+            )
 
             return state
 
-    def _should_continue(self, state: ResearchState) -> str:
+    def _should_continue(self, state: ResearchState, max_iterations: int | None = None) -> str:
         """Determine if research should continue.
 
         Args:
             state: Current graph state
+            max_iterations: Iteration bound for this invocation. Defaults to
+                self.settings.max_iterations, since this method is also
+                registered directly as a LangGraph conditional-edge
+                callback (see _build_graph), which invokes it as
+                `self._should_continue(state)` with no way to pass a
+                per-call override -- that compiled graph path is
+                currently unused (invoke() calls the simulated
+                _simulate_graph_execution instead), but the default
+                keeps this method correct if that changes.
 
         Returns:
             "continue" to research more, "end" to finish
         """
+        effective_max_iterations = max_iterations if max_iterations is not None else self.settings.max_iterations
+
         # Stop if max iterations reached
-        if state["iteration"] >= self.settings.max_iterations:
+        if state["iteration"] >= effective_max_iterations:
             logger.info("Max iterations reached", iterations=state["iteration"])
             return "end"
 
@@ -167,7 +179,7 @@ class ResearchGraph:
 
         Args:
             query: Research query
-            max_iterations: Optional override for max iterations
+            max_iterations: Optional override for max iterations (defaults to settings.max_iterations)
 
         Returns:
             Dictionary with findings and analysis
@@ -184,15 +196,21 @@ class ResearchGraph:
                 "iteration": 0,
             }
 
-            # Override max iterations if provided
-            if max_iterations:
-                self.settings.max_iterations = max_iterations
+            # Resolved per-call rather than mutating self.settings, which
+            # is shared across concurrent requests to this agent -- an
+            # earlier version wrote `self.settings.max_iterations =
+            # max_iterations` here, which both raced with other
+            # in-flight requests and raised a Pydantic validation error
+            # ("Settings object has no field max_iterations") since the
+            # field was never declared as mutable/existent in the first
+            # place (confirmed by reproduction).
+            effective_max_iterations = max_iterations if max_iterations else self.settings.max_iterations
 
             # Run the graph (note: in async context, would need async graph)
             # final_state = await self.graph.ainvoke(initial_state)
 
             # For demo, simulate graph execution
-            final_state = await self._simulate_graph_execution(initial_state)
+            final_state = await self._simulate_graph_execution(initial_state, effective_max_iterations)
 
             return {
                 "findings": final_state["research_findings"],
@@ -201,21 +219,22 @@ class ResearchGraph:
                 "messages": final_state["messages"],
             }
 
-    async def _simulate_graph_execution(self, state: ResearchState) -> ResearchState:
+    async def _simulate_graph_execution(self, state: ResearchState, max_iterations: int) -> ResearchState:
         """Simulate graph execution for demo purposes.
 
         Args:
             state: Initial state
+            max_iterations: Iteration bound for this invocation
 
         Returns:
             Final state after graph execution
         """
-        while state["iteration"] < self.settings.max_iterations:
+        while state["iteration"] < max_iterations:
             state = await self._research_node(state)
             state = await self._analyze_node(state)
             state = await self._decide_node(state)
 
-            if self._should_continue(state) == "end":
+            if self._should_continue(state, max_iterations) == "end":
                 break
 
         return state

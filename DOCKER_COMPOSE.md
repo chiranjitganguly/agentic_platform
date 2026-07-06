@@ -2,6 +2,15 @@
 
 Complete Docker Compose configuration for Agent Platform running on 8GB Apple Silicon Mac with OrbStack.
 
+For the repository's directory layout and which service lives where, see
+[docs/STRUCTURE.md](docs/STRUCTURE.md) — this file covers Compose profiles,
+resource budgets, and day-to-day operational commands only.
+
+**Note:** the `mcp-gateway` referenced throughout this file is
+`services/data-plane/mcp-gateway`, the lightweight local-dev MCP Gateway.
+Production deployments use Kuadrant MCP Gateway via Helm instead — see
+`docs/STRUCTURE.md`'s "MCP Gateway" section.
+
 ## Overview
 
 The stack is organized into 4 profiles for flexible deployment:
@@ -211,7 +220,7 @@ docker compose up postgres kafka temporal -d
 
 ### Agent Registry
 
-- **Image:** `services/platform/agent-registry:latest` (built from Dockerfile)
+- **Image:** `services/control-plane/agent-registry:latest` (built from Dockerfile)
 - **Port:** 8003
 - **Language:** Python 3.11 with FastAPI
 - **Database:** PostgreSQL (agent_platform database)

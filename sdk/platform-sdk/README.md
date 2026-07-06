@@ -103,8 +103,8 @@ response = await llm.completion(
     messages=[{"role": "user", "content": "Hello"}],
 )
 
-# Event streaming
-await kafka.publish("agent.events", {"type": "agent_created", "id": "123"})
+# Event streaming (typed events; see "Kafka" section below for details)
+await kafka.publish("agent.events", AgentLifecycleEvent(...), source="my-service")
 
 # Object storage
 await minio.upload_file("my-document", "/path/to/file.pdf")
@@ -278,14 +278,64 @@ await storage.upload_file("object-name", "/path/to/file")
 
 ### Kafka
 
-Event streaming:
+Async event streaming (built on aiokafka), for durable events that must
+survive outages per the Twelve-Factor / event-driven architecture principle.
+Use only for durability-critical events; request/response calls should use
+HTTP or JSON-RPC instead.
+
+Publishing typed events:
 
 ```python
+from platform_sdk import KafkaClient, AgentLifecycleEvent, AgentStatus
+
 kafka = KafkaClient(settings)
 await kafka.initialize()
 
-await kafka.publish("topic", {"data": "value"})
+await kafka.publish(
+    "agent.events",
+    AgentLifecycleEvent(
+        agent_id="agent-123",
+        agent_name="research-agent",
+        status=AgentStatus.CREATED,
+        owner_id="user-1",
+    ),
+    source="agent-registry",
+)
+
+await kafka.close()
 ```
+
+Consuming events with automatic retries and dead-letter routing:
+
+```python
+from platform_sdk import EventEnvelope, RetryPolicy
+
+async def handle_agent_event(payload: dict, envelope: EventEnvelope) -> None:
+    event = AgentLifecycleEvent.model_validate(payload)
+    # ... process event ...
+    # Raising here triggers a retry (exponential backoff); once retries
+    # are exhausted the message is published to "agent.events.dlq"
+    # instead of blocking the partition.
+
+consumer = kafka.consume(
+    topics=["agent.events"],
+    group_id="my-service-consumer",
+    handler=handle_agent_event,
+    retry_policy=RetryPolicy(max_retries=3, initial_delay_seconds=1.0),
+)
+await consumer.start()
+```
+
+Available event types (see `platform_sdk.events`): `AgentLifecycleEvent`,
+`WorkflowStateChangedEvent`, `TaskCompletionEvent`, `AuditEvent`. All extend
+`BaseEvent` and are published with an `EventEnvelope` (event ID, type,
+source, timestamp, correlation ID, retry count) carried in Kafka message
+headers. Failed messages that exhaust retries land on `{topic}.dlq` wrapped
+in a `DeadLetterEvent` with the original topic, payload, and failure reason
+preserved for replay.
+
+Runnable examples: `sdk/platform-sdk/examples/kafka_producer_example.py` and
+`kafka_consumer_example.py`.
 
 ### LiteLLM
 
@@ -328,6 +378,119 @@ app.add_middleware(auth_middleware)
 - **error_handler_middleware**: Catches exceptions, returns consistent error responses
 - **correlation_id_middleware**: Generates/extracts correlation IDs for tracing
 - **auth_middleware**: Validates JWT tokens in Authorization header
+
+## A2A (Agent2Agent) Protocol Support
+
+Built on the official `a2a-sdk` package (pinned `<1.0.0`; the 1.x line
+switched `AgentCard`/`Message`/`Task` etc. from Pydantic models to
+protobuf-generated classes with a different API). Lets an agent expose
+itself over the standard A2A protocol -- Agent Card discovery, JSON-RPC
+request routing, streaming (SSE), authentication, and timeout handling
+-- and lets any agent call any other A2A-compliant agent, on this
+platform or elsewhere.
+
+**Note:** `a2a.types.AgentCard` (the real A2A protocol type, used
+below) is a different type from `platform_sdk.AgentCard` (this
+platform's own Agent Registry card format, served at services' `GET
+/card`). They serve different purposes and coexist on the same agent
+without conflict -- see the comments in
+`services/sample-agents/research-agent/src/main.py` for how both are
+mounted on one FastAPI app.
+
+### Server: exposing an agent over A2A
+
+```python
+from a2a.types import AgentCapabilities, AgentCard, AgentSkill, HTTPAuthSecurityScheme
+from a2a.server.agent_execution.agent_executor import AgentExecutor
+from platform_sdk import JWTManager, JWTCallContextBuilder, mount_a2a
+
+class MyAgentExecutor(AgentExecutor):
+    async def execute(self, context, event_queue):
+        task = context.current_task or new_task(context.message)
+        updater = TaskUpdater(event_queue, task.id, task.context_id)
+        await updater.start_work()
+        # TaskUpdater.new_agent_message() only *builds* a Message; pass
+        # it to update_status()/complete(), don't await it directly.
+        result_text = do_the_work(context.get_user_input())
+        await updater.add_artifact(parts=[Part(root=TextPart(text=result_text))], name="result")
+        await updater.complete()
+
+    async def cancel(self, context, event_queue):
+        raise ServerError(error=InternalError(message="Cancellation not supported"))
+
+mount_a2a(
+    app,  # an existing FastAPI app -- this adds routes, it doesn't replace the app
+    agent_card=AgentCard(
+        name="My Agent",
+        description="...",
+        url="http://my-agent:8000/",
+        version="0.1.0",
+        capabilities=AgentCapabilities(streaming=True),
+        defaultInputModes=["text"],
+        defaultOutputModes=["text"],
+        skills=[AgentSkill(id="do-thing", name="Do Thing", description="...", tags=["demo"])],
+        securitySchemes={"bearer": HTTPAuthSecurityScheme(scheme="bearer")},
+        security=[{"bearer": []}],
+    ),
+    agent_executor=MyAgentExecutor(),
+    context_builder=JWTCallContextBuilder(JWTManager(settings)),  # omit for unauthenticated (dev only)
+)
+```
+
+This adds `GET /.well-known/agent.json` (always public -- discovery
+precedes auth per the A2A spec) and `POST /` (JSON-RPC) to the app
+without disturbing its existing routes.
+
+### Client: calling another agent over A2A
+
+```python
+from platform_sdk import A2AAgentClient, build_authenticated_headers, JWTManager
+
+headers = build_authenticated_headers(JWTManager(settings), subject="my-agent")
+
+async with A2AAgentClient.discover("http://other-agent:8000", headers=headers) as client:
+    print(client.agent_name, client.supports_streaming)
+
+    # Non-streaming
+    result = await client.send_text("do the thing", timeout_seconds=30.0)
+
+    # Streaming (SSE)
+    async for chunk in client.stream_text("do the thing", timeout_seconds=30.0):
+        print(chunk)
+```
+
+Auth headers must be passed to `A2AAgentClient.discover()`, not as
+per-call `http_kwargs` on individual send calls -- confirmed by testing
+that per-call `http_kwargs` replace rather than merge with the
+underlying `httpx.AsyncClient`'s configuration, so headers set only at
+call time don't persist across a client's calls.
+
+Errors are normalized to `A2ARemoteAgentTimeoutError` (exceeded the
+timeout) and `A2ARemoteAgentUnavailableError` (connection failure, auth
+rejection, or any other protocol-level error) -- both subclass
+`A2ARemoteAgentError`.
+
+### Authentication
+
+Both directions use the platform's existing `JWTManager` (HS256, the
+shared `SECRET_KEY`) rather than a separate A2A-specific scheme:
+- **Inbound**: `JWTCallContextBuilder` verifies the `Authorization:
+  Bearer <jwt>` header on every RPC call and raises `HTTPException(401)`
+  for missing/invalid/expired tokens.
+- **Outbound**: `build_authenticated_headers()` mints a token and
+  returns it as a header dict for `A2AAgentClient.discover()`.
+
+Every agent that calls or is called by another agent must share the
+same `SECRET_KEY` (see `.env.example`).
+
+### Two-agent demo
+
+`services/sample-agents/research-agent/demo_a2a_two_agents.py`
+demonstrates a real handoff: it discovers the Research Agent, asks it
+to research a topic (streaming), then discovers the Google ADK Agent
+and hands it the Research Agent's actual output for summarization
+(also streaming) -- a genuine agent-to-agent call chain, not two
+independent calls with a hardcoded string in between.
 
 ## Models
 

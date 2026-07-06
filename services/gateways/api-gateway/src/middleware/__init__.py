@@ -42,7 +42,7 @@ async def metrics_middleware(request: Request, call_next):
         gateway_request_duration.labels(method=request.method, route=route).observe(duration)
 
         return response
-    except Exception as e:
+    except Exception:
         gateway_requests.labels(method=request.method, route=route, status=500).inc()
         raise
 

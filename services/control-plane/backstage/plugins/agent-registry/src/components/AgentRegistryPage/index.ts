@@ -1,0 +1,1 @@
+export { AgentRegistryPage } from './AgentRegistryPage';

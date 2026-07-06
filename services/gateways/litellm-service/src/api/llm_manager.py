@@ -1,11 +1,10 @@
 """LLM Manager with provider selection and fallback logic."""
 
-import asyncio
 from typing import Any, Dict, List, Optional
 from dataclasses import dataclass
 
 from platform_sdk import get_logger, tracer
-from src.config import LiteLLMConfig, ProviderConfig
+from src.config import LiteLLMConfig
 from src.providers import create_provider, LLMProvider
 
 logger = get_logger(__name__)
@@ -94,7 +93,7 @@ class LLMManager:
             # 2. Try providers sorted by priority
             candidate_providers = sorted(
                 self.providers.items(),
-                key=lambda x: (not (model in x[1].models), x[1].priority),
+                key=lambda x: (model not in x[1].models, x[1].priority),
             )
 
             for provider_name, provider in candidate_providers:
@@ -233,14 +232,18 @@ class LLMManager:
             )
 
             try:
-                embedding = await selection.provider.safe_completion(
-                    model=model,
-                    text=text,
-                    **kwargs,
-                ) if hasattr(selection.provider, 'safe_embedding') else await selection.provider.embedding(
-                    model=model,
-                    text=text,
-                    **kwargs,
+                (
+                    await selection.provider.safe_completion(
+                        model=model,
+                        text=text,
+                        **kwargs,
+                    )
+                    if hasattr(selection.provider, "safe_embedding")
+                    else await selection.provider.embedding(
+                        model=model,
+                        text=text,
+                        **kwargs,
+                    )
                 )
 
                 # For embedding, provider doesn't have safe_embedding wrapper
@@ -315,9 +318,7 @@ class LLMManager:
 
     def get_metrics(self) -> Dict[str, Any]:
         """Get metrics for all providers."""
-        return {
-            provider_name: provider.get_metrics() for provider_name, provider in self.providers.items()
-        }
+        return {provider_name: provider.get_metrics() for provider_name, provider in self.providers.items()}
 
     def get_provider_info(self) -> Dict[str, Any]:
         """Get information about all configured providers."""

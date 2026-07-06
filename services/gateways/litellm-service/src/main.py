@@ -1,10 +1,12 @@
 """LiteLLM Service - Provider-agnostic LLM access with retries and fallback."""
 
+import litellm
 from fastapi import FastAPI
 from prometheus_client import REGISTRY, generate_latest
 
 from platform_sdk import (
     Settings,
+    get_langfuse_litellm_callback,
     get_logger,
     setup_logging,
     setup_observability,
@@ -19,9 +21,17 @@ from src.api.llm_manager import LLMManager
 
 settings = Settings()
 setup_logging(settings.log_level, settings.log_format)
-setup_observability(settings)
 
 logger = get_logger(__name__)
+
+# Wire every acompletion call (regardless of which module makes it) through
+# Langfuse for LLM-level tracing (prompts, completions, cost, latency), since
+# this service is the single choke point all agent LLM calls flow through.
+langfuse_callbacks = get_langfuse_litellm_callback(settings)
+if langfuse_callbacks:
+    litellm.success_callback = langfuse_callbacks
+    litellm.failure_callback = langfuse_callbacks
+    logger.info("langfuse_enabled", callbacks=langfuse_callbacks)
 
 # Create FastAPI app
 app = FastAPI(
@@ -32,6 +42,7 @@ app = FastAPI(
     redoc_url="/redoc",
     openapi_url="/openapi.json",
 )
+setup_observability(settings, app=app)
 
 # Register middleware as ASGI-http middleware functions (not classes), so we use
 # app.middleware("http") instead of add_middleware(). Execution wraps in reverse

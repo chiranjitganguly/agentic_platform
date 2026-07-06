@@ -1,19 +1,17 @@
-"""LLM Provider abstraction layer with retries and fallback."""
+"""LLM Provider abstraction layer with retries and fallback.
+
+NOTE: the retry/fallback logic this docstring describes is not currently
+implemented -- tenacity's retry decorator is not applied anywhere in this
+module. Tracked as a gap, not fixed as part of this lint-cleanup pass.
+"""
 
 import asyncio
 import time
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 from enum import Enum
 
 import litellm
-from tenacity import (
-    retry,
-    stop_after_attempt,
-    wait_exponential,
-    retry_if_exception_type,
-    RetryError,
-)
 
 from platform_sdk import get_logger, tracer
 
@@ -149,7 +147,7 @@ class LLMProvider(ABC):
                         raise
 
                     # Exponential backoff
-                    wait_time = self.retry_delay * (2 ** attempt)
+                    wait_time = self.retry_delay * (2**attempt)
                     logger.info("retrying_after_delay", provider=self.name, delay_seconds=wait_time)
                     await asyncio.sleep(wait_time)
 

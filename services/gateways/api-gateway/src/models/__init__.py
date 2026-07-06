@@ -1,8 +1,7 @@
 """Models for API Gateway."""
 
 from enum import Enum
-from typing import Any, Dict, Optional
-from datetime import datetime
+from typing import Dict
 
 from pydantic import BaseModel, Field
 
