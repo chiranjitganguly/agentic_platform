@@ -220,7 +220,7 @@ Comprehensive documentation of the system design, components, interactions, and 
 
 ### API Gateway Service
 
-**Location:** services/gateways/api-gateway/
+**Location:** services/control-plane/api-gateway/
 **Port:** 6000 (ENTRY POINT)
 **Technology:** FastAPI + Python 3.11
 **Purpose:** Central routing and orchestration layer
@@ -242,7 +242,7 @@ Comprehensive documentation of the system design, components, interactions, and 
 
 ### LiteLLM Service
 
-**Location:** services/gateways/litellm-service/
+**Location:** services/control-plane/litellm-service/
 **Port:** 8001
 **Technology:** FastAPI + Python 3.11
 **Purpose:** Provider-agnostic LLM access with intelligent selection and fallback

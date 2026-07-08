@@ -1,6 +1,6 @@
 """MCP Registry Service - registration, discovery, search, and versioning for MCP servers.
 
-Distinct from the MCP Gateway (services/data-plane/mcp-gateway): the
+Distinct from the MCP Gateway (services/control-plane/mcp-gateway): the
 Gateway is the runtime path for calling tools (auth, invocation,
 retries, live discovery from the servers themselves); the Registry is
 the catalog -- what servers/tools exist, who owns them, which versions

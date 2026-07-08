@@ -22,7 +22,8 @@ def setup_logging(log_level: str = "INFO", format_type: str = "json") -> None:
                 "()": structlog.stdlib.ProcessorFormatter,
                 "processor": structlog.dev.ConsoleRenderer(),
                 "foreign_pre_chain": [
-                    structlog.stdlib.Filter.attach_to_logger,
+                    structlog.stdlib.add_logger_name,
+                    structlog.stdlib.add_log_level,
                 ],
             },
             "json": {
@@ -48,7 +49,7 @@ def setup_logging(log_level: str = "INFO", format_type: str = "json") -> None:
 
     structlog.configure(
         processors=[
-            structlog.stdlib.Filter.attach_to_logger,
+            structlog.stdlib.filter_by_level,
             structlog.stdlib.add_logger_name,
             structlog.stdlib.add_log_level,
             structlog.stdlib.PositionalArgumentsFormatter(),

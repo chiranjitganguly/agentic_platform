@@ -5,7 +5,7 @@ Helm chart (`oci://ghcr.io/kuadrant/charts/mcp-gateway`) with this platform's
 values. It is the **production** MCP Gateway implementation.
 
 For local development, use Docker Compose and
-`services/data-plane/mcp-gateway` instead — that is a separate, lightweight
+`services/control-plane/mcp-gateway` instead — that is a separate, lightweight
 FastAPI implementation with no relationship to this chart. See
 `docs/STRUCTURE.md`'s "MCP Gateway" section for why there are two
 implementations and how the choice is made.

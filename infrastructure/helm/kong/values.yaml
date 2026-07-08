@@ -1,0 +1,123 @@
+# Values for the upstream kong/kong chart (https://charts.konghq.com),
+# deploying Kong OSS in DB-less/declarative mode -- same mode used in
+# docker-compose.yml, so this platform never runs Kong against its own
+# Postgres database for either environment.
+#
+# Edit `env.publicHost` / the Ingress hostname below before installing to
+# production; the defaults here are placeholders.
+
+image:
+  repository: kong
+  tag: "3.7"
+
+# DB-less mode: no Kong-managed Postgres, config comes entirely from the
+# declarative kong.yml ConfigMap mounted below.
+env:
+  database: "off"
+  proxy_access_log: /dev/stdout
+  admin_access_log: /dev/stdout
+  proxy_error_log: /dev/stderr
+  admin_error_log: /dev/stderr
+
+admin:
+  enabled: true
+  type: ClusterIP
+  http:
+    enabled: false
+  tls:
+    enabled: true
+    servicePort: 8444
+    containerPort: 8444
+
+proxy:
+  enabled: true
+  type: LoadBalancer
+  http:
+    enabled: true
+    servicePort: 80
+    containerPort: 8000
+  tls:
+    enabled: true
+    servicePort: 443
+    containerPort: 8443
+
+ingressController:
+  # This chart's built-in Ingress Controller mode is not used here --
+  # routing is declarative (see dblessConfig below), matching the local
+  # Docker Compose setup rather than Kubernetes Ingress/Gateway API
+  # resources. Flip this on separately if/when this platform adopts Kong
+  # as its Ingress Controller instead of (or in addition to) a
+  # declaratively-configured standalone gateway.
+  enabled: false
+
+# Declarative config, equivalent to infrastructure/docker/kong.yml but
+# with in-cluster Kubernetes Service DNS names (<service>.<namespace>.svc
+# ...) instead of Docker Compose hostnames. Keep both files in sync when
+# adding/removing a backend route.
+dblessConfig:
+  config: |
+    _format_version: "3.0"
+    _transform: true
+
+    services:
+      - name: platform-api
+        url: http://platform-api.agent-platform.svc.cluster.local:8000
+        routes:
+          - name: platform-api-route
+            paths:
+              - /platform-api
+            strip_path: true
+
+      - name: agent-registry
+        url: http://agent-registry.agent-platform.svc.cluster.local:8000
+        routes:
+          - name: agent-registry-route
+            paths:
+              - /agent-registry
+            strip_path: true
+
+      - name: litellm-service
+        url: http://litellm-service.agent-platform.svc.cluster.local:8001
+        routes:
+          - name: litellm-service-route
+            paths:
+              - /litellm
+            strip_path: true
+
+      - name: mcp-gateway
+        url: http://mcp-gateway.agent-platform.svc.cluster.local:8000
+        routes:
+          - name: mcp-gateway-route
+            paths:
+              - /mcp-gateway
+            strip_path: true
+
+      - name: mcp-registry
+        url: http://mcp-registry.agent-platform.svc.cluster.local:8000
+        routes:
+          - name: mcp-registry-route
+            paths:
+              - /mcp-registry
+            strip_path: true
+
+      - name: backstage
+        url: http://backstage.agent-platform.svc.cluster.local:3000
+        routes:
+          - name: backstage-route
+            paths:
+              - /portal
+            strip_path: true
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+replicaCount: 2
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1

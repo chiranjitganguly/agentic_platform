@@ -1,27 +1,33 @@
 FROM python:3.11-slim
 
-WORKDIR /app
+# Build context is the repo root (not this service's own directory) so
+# sdk/platform-sdk is reachable -- pyproject.toml's [tool.uv.sources]
+# resolves platform-sdk via a path relative to this service's own
+# directory (../../../sdk/platform-sdk), which only exists if the repo's
+# directory layout is mirrored inside the image.
+WORKDIR /repo
 
-# Install uv for fast dependency resolution
 RUN pip install --no-cache-dir uv
 
-# Copy project files
-COPY pyproject.toml uv.lock* ./
+COPY sdk/platform-sdk/ ./sdk/platform-sdk/
+COPY services/platform/api/pyproject.toml services/platform/api/uv.lock* ./services/platform/api/
 
-# Install dependencies with uv
+WORKDIR /repo/services/platform/api
 RUN uv sync --frozen --no-dev
 
-# Copy application code
-COPY src/ ./src/
+COPY services/platform/api/src/ ./src/
 
-# Create non-root user
-RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
+RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /repo
 USER appuser
 
 EXPOSE 8000
 
-# Health check
+# Uses httpx (an actual declared dependency) via `uv run`, not `requests`
+# (never declared here -- confirmed by reproduction: the old healthcheck
+# failed every retry with "ModuleNotFoundError: No module named
+# 'requests'", leaving the container marked unhealthy despite the app
+# itself running fine).
 HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=20s \
-    CMD python -c "import requests; requests.get('http://localhost:8000/health/live')" || exit 1
+    CMD uv run python -c "import httpx; httpx.get('http://localhost:8000/health/live').raise_for_status()" || exit 1
 
-CMD ["python", "-m", "uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uv", "run", "python", "-m", "uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]

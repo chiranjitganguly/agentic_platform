@@ -1,20 +1,22 @@
 FROM python:3.12-slim
 
-WORKDIR /app
+# Build context is the repo root (not this service's own directory) so
+# sdk/platform-sdk is reachable -- pyproject.toml's [tool.uv.sources]
+# resolves platform-sdk via a path relative to this service's own
+# directory (../../../sdk/platform-sdk), which only exists if the repo's
+# directory layout is mirrored inside the image.
+WORKDIR /repo
 
-# Install uv and dependencies
 RUN pip install --upgrade pip uv
 
-# Copy dependency files
-COPY pyproject.toml uv.lock* ./
+COPY sdk/platform-sdk/ ./sdk/platform-sdk/
+COPY services/data-plane/workflow-engine/pyproject.toml services/data-plane/workflow-engine/uv.lock* ./services/data-plane/workflow-engine/
 
-# Sync dependencies
+WORKDIR /repo/services/data-plane/workflow-engine
 RUN uv sync --frozen
 
-# Copy application
-COPY src/ ./src/
+COPY services/data-plane/workflow-engine/src/ ./src/
 
-# Health check
 HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=20s \
     CMD python -m httpx http://localhost:8004/health/live || exit 1
 

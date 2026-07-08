@@ -31,6 +31,14 @@ Agent_Platform/
 | `backstage/` | 3000 | Backstage developer portal instance config |
 | `agent-registry/` | 8003 | Agent registration, discovery, versioning, health |
 | `mcp-registry/` | 8004 | MCP server/tool registration and search |
+| `mcp-gateway/` | 8002 | Lightweight MCP routing gateway — **local/Docker Compose only**; see "MCP Gateway" below |
+| `api-gateway/` | 6000 | Central routing, rate limiting, request proxying |
+| `litellm-service/` | 8001 | LiteLLM proxy — the platform's only sanctioned path to LLM providers |
+
+`mcp-gateway/`, `api-gateway/`, and `litellm-service/` are grouped here by
+function (they're all edge-facing gateways/ingress), not because they do
+discovery/registration like the rest of `control-plane/` — see "Category
+definitions" in `CLAUDE.md`.
 
 ### data-plane/ — agent execution & routing
 
@@ -38,7 +46,6 @@ Agent_Platform/
 |---|---|---|
 | `agent-runtime/` | 8005 | Agent hosting/execution service |
 | `workflow-engine/` | 8006 | Temporal workflow integration (durability, compensation) |
-| `mcp-gateway/` | 8002 | Lightweight MCP routing gateway — **local/Docker Compose only**; see "MCP Gateway" below |
 
 ### platform/ — cross-cutting platform capabilities
 
@@ -47,13 +54,6 @@ Agent_Platform/
 | `api/` | 7000 | Generic health/status/metrics API skeleton |
 | `memory-service/` | 8007 | Long-term memory, short-term memory (Redis), semantic search (pgvector), session memory |
 | `artifact-service/` | 8008 | Upload/download, presigned URLs, artifact metadata (Postgres catalog + MinIO storage) |
-
-### gateways/ — edge-facing ingress
-
-| Service | Host Port | Purpose |
-|---|---|---|
-| `api-gateway/` | 6000 | Central routing, rate limiting, request proxying |
-| `litellm-service/` | 8001 | LiteLLM proxy — the platform's only sanctioned path to LLM providers |
 
 ### sample-agents/ and sample-mcp-servers/ — reference implementations
 
@@ -74,7 +74,7 @@ for what's actually exposed and where.
 The platform has **two separate MCP Gateway implementations**, selected by
 deployment target rather than a runtime flag:
 
-- **`services/data-plane/mcp-gateway/`** — FastAPI-based, runs in Docker
+- **`services/control-plane/mcp-gateway/`** — FastAPI-based, runs in Docker
   Compose, no Kubernetes dependency. This is what `docker compose --profile
   gateways up` runs locally.
 - **[Kuadrant MCP Gateway](https://github.com/Kuadrant/mcp-gateway)** —
@@ -97,10 +97,10 @@ never deploys the lite gateway.
 | `postgres/` | Complete | `init.sql` — pgvector extension, per-service database creation |
 | `temporal/` | Complete | `dynamicconfig/` for the Temporal server |
 | `observability/` | Complete | Prometheus scrape config, Grafana datasources/dashboards |
-| `helm/` | **WIP** | Root `Chart.yaml`/`values.yaml` declare Bitnami subchart dependencies (postgres/redis/minio) only — no per-service templates exist yet. `mcp-gateway-kuadrant/` is the one complete chart (wraps the upstream Kuadrant OCI chart). |
+| `helm/` | **WIP** | Root `Chart.yaml`/`values.yaml` declare Bitnami subchart dependencies (postgres/redis/minio) only — no per-service templates exist yet. `mcp-gateway-kuadrant/` and `kong/` are the two complete charts (wrapping the upstream Kuadrant and Kong OSS OCI/Helm charts respectively). |
 | `kubernetes/` | **WIP** | Only a README describing an intended `base/`/`overlays/`/`namespaces/` kustomize layout — none of those directories exist yet. |
 | `terraform/` | Optional | Not required for local or the current deployment path |
-| `docker/` | Empty | Reserved for shared Docker assets; nothing here yet |
+| `docker/` | Complete | `kong.yml` — Kong OSS declarative config for the Docker Compose `kong` service (DB-less mode) |
 
 Don't assume `helm/` or `kubernetes/` reflect a working deployment path beyond
 what's explicitly listed as complete above — they're partially-scaffolded,
@@ -130,11 +130,12 @@ service in isolation).
 
 ## Known naming/placement notes
 
-- `services/platform/api` (generic skeleton) and `services/gateways/api-gateway`
-  (real routing gateway) are genuinely different services, not duplicates —
-  don't confuse them by name.
+- `services/platform/api` (generic skeleton) and
+  `services/control-plane/api-gateway` (real routing gateway) are
+  genuinely different services, not duplicates — don't confuse them by
+  name.
 - Categories are assigned by function, not by "where it was easiest to add
-  at the time": control-plane = discovery/metadata, data-plane = execution/
-  routing, platform = cross-cutting capabilities, gateways = edge ingress.
+  at the time": control-plane = discovery/metadata + edge-facing gateways,
+  data-plane = agent execution, platform = cross-cutting capabilities.
   When adding a new service, place it by what it *does*, and update this
   file and `CLAUDE.md`'s tree in the same change.

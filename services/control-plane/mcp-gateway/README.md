@@ -2,7 +2,7 @@
 
 Central routing layer for Model Context Protocol (MCP) tool servers.
 
-**Location:** `services/data-plane/mcp-gateway/`
+**Location:** `services/control-plane/mcp-gateway/`
 **Port:** 8002
 **Type:** FastAPI + official `mcp` Python SDK
 **Language:** Python 3.11+
@@ -177,7 +177,7 @@ cd services/sample-mcp-servers/echo-tools
 MCP_SERVER_API_KEY=dev-key uv run uvicorn src.server:app --port 8931
 
 # Start the gateway, pointing at it
-cd services/data-plane/mcp-gateway
+cd services/control-plane/mcp-gateway
 export MCP_SERVERS='[{"id": "echo-tools", "url": "http://localhost:8931/mcp", "api_key": "dev-key"}]'
 uv run uvicorn src.main:app --port 8002
 ```
@@ -185,7 +185,7 @@ uv run uvicorn src.main:app --port 8002
 ## Testing
 
 ```bash
-cd services/data-plane/mcp-gateway
+cd services/control-plane/mcp-gateway
 pytest tests/ -v
 ```
 
@@ -193,12 +193,3 @@ pytest tests/ -v
 session, so tests exercise the actual MCP protocol over HTTP rather than
 mocking it.
 
-## Known Limitations
-
-- **Docker build context**: `pyproject.toml` declares `platform-sdk` as a
-  relative `file://` path dependency, but `docker-compose.yml`'s build
-  context for this service is scoped to its own directory, so the SDK is
-  unreachable during `docker build`. This affects every gateway service
-  with a `platform-sdk` dependency (api-gateway, litellm-service), not
-  just this one; fixing it requires changing build contexts to the repo
-  root across `docker-compose.yml`. See the comment in `Dockerfile`.

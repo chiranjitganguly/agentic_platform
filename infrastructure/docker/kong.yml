@@ -1,0 +1,58 @@
+_format_version: "3.0"
+_transform: true
+
+# Kong OSS running in DB-less/declarative mode (no Postgres dependency of
+# its own) for local Docker Compose development. Routes are keyed by a
+# distinct path prefix per backend service (rather than the ambiguous
+# shared "/api/v1" prefix used by services/control-plane/api-gateway, which
+# can't actually distinguish services by path alone) and stripped before
+# forwarding, so each upstream still receives its native paths.
+
+services:
+  - name: platform-api
+    url: http://platform-api:8000
+    routes:
+      - name: platform-api-route
+        paths:
+          - /platform-api
+        strip_path: true
+
+  - name: agent-registry
+    url: http://agent-registry:8000
+    routes:
+      - name: agent-registry-route
+        paths:
+          - /agent-registry
+        strip_path: true
+
+  - name: litellm-service
+    url: http://litellm-service:8001
+    routes:
+      - name: litellm-service-route
+        paths:
+          - /litellm
+        strip_path: true
+
+  - name: mcp-gateway
+    url: http://mcp-gateway:8000
+    routes:
+      - name: mcp-gateway-route
+        paths:
+          - /mcp-gateway
+        strip_path: true
+
+  - name: mcp-registry
+    url: http://mcp-registry:8000
+    routes:
+      - name: mcp-registry-route
+        paths:
+          - /mcp-registry
+        strip_path: true
+
+  - name: backstage
+    url: http://backstage:3000
+    routes:
+      - name: backstage-route
+        paths:
+          - /portal
+        strip_path: true

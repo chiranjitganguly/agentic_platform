@@ -100,21 +100,20 @@ scaffold — every directory listed here exists and is wired into
 Agent_Platform/
 ├── docker-compose.yml           # Local development (lives at repo root, not infrastructure/)
 ├── services/                    # Microservices
-│   ├── control-plane/          # Backstage + registries (agent/workflow/MCP discovery & metadata)
+│   ├── control-plane/          # Discovery/registration + edge-facing gateways
 │   │   ├── backstage/          # Backstage instance config
 │   │   ├── agent-registry/     # Agent discovery, registration, health
-│   │   └── mcp-registry/       # MCP server/tool discovery, registration
+│   │   ├── mcp-registry/       # MCP server/tool discovery, registration
+│   │   ├── mcp-gateway/        # Lightweight MCP routing gateway (Docker Compose / local dev)
+│   │   ├── api-gateway/        # Central routing/rate-limiting gateway
+│   │   └── litellm-service/    # LiteLLM proxy (provider-agnostic LLM access)
 │   ├── data-plane/             # Agent execution & routing
 │   │   ├── agent-runtime/      # Agent hosting service
-│   │   ├── mcp-gateway/        # Lightweight MCP routing gateway (Docker Compose / local dev)
 │   │   └── workflow-engine/    # Temporal integration
 │   ├── platform/               # Platform-level services (memory, artifacts, generic API)
 │   │   ├── api/                 # Generic health/status/metrics API skeleton
 │   │   ├── memory-service/      # Long/short-term memory, semantic search, sessions
 │   │   └── artifact-service/    # Upload/download, signed URLs, artifact metadata (MinIO-backed)
-│   ├── gateways/                # Edge-facing gateways
-│   │   ├── api-gateway/          # Central routing/rate-limiting gateway
-│   │   └── litellm-service/      # LiteLLM proxy (provider-agnostic LLM access)
 │   ├── sample-agents/           # Reference implementations
 │   │   ├── research-agent/       # LangGraph example
 │   │   └── google-adk-agent/     # Google ADK example
@@ -140,16 +139,15 @@ Agent_Platform/
 
 ### Category definitions
 
-- **control-plane/**: Discovery, registration, and metadata — things that answer "what agents/tools exist and are they healthy," not things that execute agent logic.
-- **data-plane/**: Where agent execution and request routing actually happen (agent-runtime, workflow durability, MCP tool routing).
+- **control-plane/**: Discovery, registration, metadata, and edge-facing gateways — things that answer "what agents/tools exist and are they healthy" plus the ingress points (API Gateway, LiteLLM proxy, MCP Gateway) that route external traffic to them. Not things that execute agent logic.
+- **data-plane/**: Where agent execution actually happens (agent-runtime, workflow durability).
 - **platform/**: Cross-cutting platform capabilities agents/services depend on (memory, artifacts) that aren't discovery or routing.
-- **gateways/**: Edge-facing ingress for external protocols (HTTP API routing, LLM provider access).
 
 ### MCP Gateway: two implementations, chosen by deployment target
 
 There are two separate MCP Gateway implementations, not a single service with a runtime flag:
 
-- **`services/data-plane/mcp-gateway/`** — a lightweight FastAPI service used for local development via Docker Compose. No Kubernetes/Envoy/Istio dependency.
+- **`services/control-plane/mcp-gateway/`** — a lightweight FastAPI service used for local development via Docker Compose. No Kubernetes/Envoy/Istio dependency.
 - **[Kuadrant MCP Gateway](https://github.com/Kuadrant/mcp-gateway)** — the production implementation, deployed via Helm (`infrastructure/helm/mcp-gateway-kuadrant/`). Envoy-based, requires a Kubernetes cluster with Gateway API and Istio; not runnable in Docker Compose.
 
 `MCP_GATEWAY_MODE` in `.env` (`lite` or `kuadrant`) documents which one a given

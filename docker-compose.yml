@@ -251,7 +251,12 @@ services:
     container_name: agent-platform-temporal
     hostname: temporal
     environment:
-      DB: postgresql
+      # temporalio/auto-setup only accepts mysql8, postgres12,
+      # postgres12_pgx, or cassandra -- "postgresql" isn't a recognized
+      # driver name and crash-loops the container on every start
+      # (confirmed by reproduction: "Unsupported driver specified:
+      # 'DB=postgresql'").
+      DB: postgres12
       DB_PORT: 5432
       POSTGRES_USER: agent_user
       POSTGRES_PWD: ${POSTGRES_PASSWORD:-dev-password}
@@ -269,7 +274,14 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "tctl", "workflow", "list"]
+      # tctl defaults to 127.0.0.1:7233, but the frontend service binds to
+      # the container's actual interface (auto-setup's entrypoint resolves
+      # TEMPORAL_ADDRESS to the container IP, e.g. "192.168.x.x:7233"), so
+      # loopback connection attempts are refused even though the server is
+      # up. Confirmed by reproduction: `tctl workflow list` failed with
+      # "dial tcp 127.0.0.1:7233: connect: connection refused" while
+      # `tctl --address temporal:7233 workflow list` succeeded immediately.
+      test: ["CMD", "tctl", "--address", "temporal:7233", "workflow", "list"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -294,7 +306,9 @@ services:
     depends_on:
       - temporal
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/"]
+      # temporalio/ui has no curl; wget is present instead (same class of
+      # issue as the jaeger healthcheck above).
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -307,7 +321,9 @@ services:
       - gateways
 
   vault:
-    image: vault:latest
+    # docker.io/library/vault is no longer published; HashiCorp ships
+    # Vault images under hashicorp/vault instead.
+    image: hashicorp/vault:latest
     container_name: agent-platform-vault
     hostname: vault
     environment:
@@ -407,7 +423,12 @@ services:
       - "9411:9411"
       - "4317:4317"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:16686/api/services"]
+      # jaegertracing/all-in-one has no curl; wget is present instead
+      # (confirmed by reproduction: curl healthcheck failed every retry
+      # with "executable file not found in $PATH", leaving Jaeger marked
+      # unhealthy and blocking every service that depends_on it, even
+      # though Jaeger's own logs showed it was up and ready).
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:16686/api/services"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -456,12 +477,17 @@ services:
 
   # ============================================================================
   # GATEWAYS - API Gateway, LiteLLM Proxy, MCP Gateway
+  # (source lives under services/control-plane/ -- these are grouped here
+  # by runtime function, i.e. edge-facing gateways, not by directory)
   # ============================================================================
 
   api-gateway:
     build:
-      context: ./services/gateways/api-gateway
-      dockerfile: Dockerfile
+      # Repo-root context, not the service's own directory: this
+      # Dockerfile needs sdk/platform-sdk/ reachable for pyproject.toml's
+      # [tool.uv.sources] path dependency.
+      context: .
+      dockerfile: services/control-plane/api-gateway/Dockerfile
     container_name: agent-platform-api-gateway
     hostname: api-gateway
     environment:
@@ -492,7 +518,61 @@ services:
       - agent-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:6000/health/live"]
+      # This compose-level override previously used curl, which shadows
+      # the Dockerfile's own HEALTHCHECK instruction (compose-level
+      # `healthcheck:` always wins over the image's baked-in one) -- so
+      # fixing the Dockerfile alone didn't fix the running container.
+      # api-gateway has no curl installed, only httpx via uv.
+      test: ["CMD", "uv", "run", "python", "-c", "import httpx; httpx.get('http://localhost:6000/health/live').raise_for_status()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    profiles:
+      - gateways
+
+  # Kong OSS, running DB-less/declarative (KONG_DATABASE=off), alongside
+  # the existing custom api-gateway rather than replacing it -- this is
+  # an additional gateway option, routed via infrastructure/docker/kong.yml.
+  # Proxy on 8000/8443, Admin API on 8444 (not 8001, which litellm-service
+  # already occupies on the host).
+  kong:
+    image: kong:3.7
+    container_name: agent-platform-kong
+    hostname: kong
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /opt/kong/kong.yml
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_ADMIN_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_LISTEN: "0.0.0.0:8444 ssl"
+      KONG_PROXY_LISTEN: "0.0.0.0:8000, 0.0.0.0:8443 ssl"
+    volumes:
+      - ./infrastructure/docker/kong.yml:/opt/kong/kong.yml:ro
+    ports:
+      - "8000:8000"
+      - "8443:8443"
+      - "8444:8444"
+    depends_on:
+      # platform-api intentionally omitted: it has no /health/live route
+      # today (pre-existing gap, unrelated to Kong -- see its src/main.py,
+      # only "/" and "/metrics" are registered), so a service_healthy
+      # dependency on it would block Kong from ever starting. Kong still
+      # routes to it via kong.yml; that route will just 404 until
+      # platform-api gets a real health endpoint.
+      agent-registry:
+        condition: service_healthy
+      litellm-service:
+        condition: service_healthy
+      mcp-registry:
+        condition: service_healthy
+    networks:
+      - agent-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "kong", "health"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -502,8 +582,11 @@ services:
 
   litellm-service:
     build:
-      context: ./services/gateways/litellm-service
-      dockerfile: Dockerfile
+      # Repo-root context, not the service's own directory: this
+      # Dockerfile needs sdk/platform-sdk/ reachable for pyproject.toml's
+      # [tool.uv.sources] path dependency.
+      context: .
+      dockerfile: services/control-plane/litellm-service/Dockerfile
     container_name: agent-platform-litellm-service
     hostname: litellm-service
     environment:
@@ -560,7 +643,9 @@ services:
       - agent-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8001/health/live"]
+      # Compose-level override shadows the Dockerfile's own HEALTHCHECK;
+      # litellm-service has no curl installed, only httpx via uv.
+      test: ["CMD", "uv", "run", "python", "-c", "import httpx; httpx.get('http://localhost:8001/health/live').raise_for_status()"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -592,8 +677,11 @@ services:
 
   mcp-gateway:
     build:
-      context: ./services/data-plane/mcp-gateway
-      dockerfile: Dockerfile
+      # Repo-root context, not the service's own directory: this
+      # Dockerfile needs sdk/platform-sdk/ reachable for pyproject.toml's
+      # [tool.uv.sources] path dependency.
+      context: .
+      dockerfile: services/control-plane/mcp-gateway/Dockerfile
     container_name: agent-platform-mcp-gateway
     hostname: mcp-gateway
     environment:
@@ -629,8 +717,11 @@ services:
 
   platform-api:
     build:
-      context: ./services/platform/api
-      dockerfile: Dockerfile
+      # Repo-root context, not the service's own directory: this
+      # Dockerfile needs sdk/platform-sdk/ reachable for pyproject.toml's
+      # [tool.uv.sources] path dependency.
+      context: .
+      dockerfile: services/platform/api/Dockerfile
     container_name: agent-platform-api
     hostname: platform-api
     environment:
@@ -657,8 +748,11 @@ services:
 
   agent-registry:
     build:
-      context: ./services/control-plane/agent-registry
-      dockerfile: Dockerfile
+      # Repo-root context, not the service's own directory: this
+      # Dockerfile needs sdk/platform-sdk/ reachable for pyproject.toml's
+      # [tool.uv.sources] path dependency.
+      context: .
+      dockerfile: services/control-plane/agent-registry/Dockerfile
     container_name: agent-platform-agent-registry
     hostname: agent-registry
     environment:
@@ -679,7 +773,9 @@ services:
       - agent-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health/live"]
+      # Compose-level override shadows the Dockerfile's own HEALTHCHECK;
+      # agent-registry has no curl installed, only httpx via uv.
+      test: ["CMD", "uv", "run", "python", "-c", "import httpx; httpx.get('http://localhost:8000/health/live').raise_for_status()"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -743,8 +839,11 @@ services:
 
   mcp-registry:
     build:
-      context: ./services/control-plane/mcp-registry
-      dockerfile: Dockerfile
+      # Repo-root context, not the service's own directory: this
+      # Dockerfile needs sdk/platform-sdk/ reachable for pyproject.toml's
+      # [tool.uv.sources] path dependency.
+      context: .
+      dockerfile: services/control-plane/mcp-registry/Dockerfile
     container_name: agent-platform-mcp-registry
     hostname: mcp-registry
     environment:
@@ -774,8 +873,11 @@ services:
 
   memory-service:
     build:
-      context: ./services/platform/memory-service
-      dockerfile: Dockerfile
+      # Repo-root context, not the service's own directory: this
+      # Dockerfile needs sdk/platform-sdk/ reachable for pyproject.toml's
+      # [tool.uv.sources] path dependency.
+      context: .
+      dockerfile: services/platform/memory-service/Dockerfile
     container_name: agent-platform-memory-service
     hostname: memory-service
     environment:
@@ -816,8 +918,11 @@ services:
 
   artifact-service:
     build:
-      context: ./services/platform/artifact-service
-      dockerfile: Dockerfile
+      # Repo-root context, not the service's own directory: this
+      # Dockerfile needs sdk/platform-sdk/ reachable for pyproject.toml's
+      # [tool.uv.sources] path dependency.
+      context: .
+      dockerfile: services/platform/artifact-service/Dockerfile
     container_name: agent-platform-artifact-service
     hostname: artifact-service
     environment:
@@ -904,8 +1009,11 @@ services:
       # activities, worker, or client. The real implementation lives at
       # services/data-plane/workflow-engine (workflows, activities, worker,
       # client, and a full FastAPI management API) but was never wired here.
-      context: ./services/data-plane/workflow-engine
-      dockerfile: Dockerfile
+      # Repo-root context, not the service's own directory: this
+      # Dockerfile needs sdk/platform-sdk/ reachable for pyproject.toml's
+      # [tool.uv.sources] path dependency.
+      context: .
+      dockerfile: services/data-plane/workflow-engine/Dockerfile
     container_name: agent-platform-workflow-engine
     hostname: workflow-engine
     environment:
@@ -928,7 +1036,9 @@ services:
       - agent-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8004/health/live"]
+      # Compose-level override shadows the Dockerfile's own HEALTHCHECK;
+      # workflow-engine has no curl installed, only httpx via uv.
+      test: ["CMD", "uv", "run", "python", "-m", "httpx", "http://localhost:8004/health/live"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -942,8 +1052,11 @@ services:
 
   google-adk-agent:
     build:
-      context: ./services/sample-agents/google-adk-agent
-      dockerfile: Dockerfile
+      # Repo-root context, not the service's own directory: this
+      # Dockerfile needs sdk/platform-sdk/ reachable for pyproject.toml's
+      # [tool.uv.sources] path dependency.
+      context: .
+      dockerfile: services/sample-agents/google-adk-agent/Dockerfile
     container_name: agent-platform-google-adk-agent
     hostname: google-adk-agent
     environment:
@@ -973,8 +1086,11 @@ services:
 
   research-agent:
     build:
-      context: ./services/sample-agents/research-agent
-      dockerfile: Dockerfile
+      # Repo-root context, not the service's own directory: this
+      # Dockerfile needs sdk/platform-sdk/ reachable for pyproject.toml's
+      # [tool.uv.sources] path dependency.
+      context: .
+      dockerfile: services/sample-agents/research-agent/Dockerfile
     container_name: agent-platform-research-agent
     hostname: research-agent
     environment:

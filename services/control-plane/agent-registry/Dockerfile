@@ -25,7 +25,12 @@ USER appuser
 
 EXPOSE 8000
 
+# Uses httpx (an actual declared dependency) via `uv run`, not `requests`
+# (never declared here -- confirmed by reproduction: the old healthcheck
+# failed every retry with "ModuleNotFoundError: No module named
+# 'requests'", leaving the container marked unhealthy despite the app
+# itself running fine).
 HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=20s \
-    CMD python -c "import requests; requests.get('http://localhost:8000/health/live')" || exit 1
+    CMD uv run python -c "import httpx; httpx.get('http://localhost:8000/health/live').raise_for_status()" || exit 1
 
 CMD ["uv", "run", "python", "-m", "uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]

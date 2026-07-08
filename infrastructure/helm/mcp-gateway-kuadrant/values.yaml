@@ -6,7 +6,7 @@
 #
 # This is the PRODUCTION MCP Gateway. It requires a Kubernetes cluster with
 # Gateway API and Istio already installed; it has no relationship to
-# services/data-plane/mcp-gateway (the lightweight Docker Compose gateway
+# services/control-plane/mcp-gateway (the lightweight Docker Compose gateway
 # used for local development). See install.sh and README.md in this
 # directory for the full install sequence.
 

@@ -85,7 +85,6 @@ async def root() -> dict:
     }
 
 
-@app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
 async def gateway_route(request: Request, path: str) -> StreamingResponse:
     """
     Universal routing endpoint - routes all requests to appropriate backend service.
@@ -227,6 +226,21 @@ async def readiness() -> dict:
                 **upstream_status,
             },
         }
+
+
+# Registered last, deliberately: FastAPI matches routes in registration
+# order, and this catch-all matches every path including /health/live,
+# /health/ready, and /metrics. Registering it before those (as originally
+# written) swallowed all three -- /health/live never reached its own
+# handler above, fell into this catch-all instead, got forwarded upstream
+# to platform-api (which has no such route), and 404'd. Confirmed by
+# reproduction: the gateway's own healthcheck failed with "404 Not Found"
+# for a route that unquestionably exists in this file.
+app.add_api_route(
+    "/{path:path}",
+    gateway_route,
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+)
 
 
 if __name__ == "__main__":

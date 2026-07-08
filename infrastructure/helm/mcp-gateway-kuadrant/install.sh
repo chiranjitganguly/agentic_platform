@@ -14,7 +14,7 @@
 #   kubectl apply -k "https://github.com/kuadrant/mcp-gateway/config/crd?ref=v${MCP_GATEWAY_VERSION}"
 #
 # This is the PRODUCTION MCP Gateway path. For local development, use
-# Docker Compose and services/data-plane/mcp-gateway instead -- this
+# Docker Compose and services/control-plane/mcp-gateway instead -- this
 # script has no relationship to that service.
 
 set -euo pipefail

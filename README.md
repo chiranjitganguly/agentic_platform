@@ -248,7 +248,7 @@ MinIO:              http://localhost:9001
 
 Central routing and orchestration layer that acts as the single entry point for all platform requests. Routes requests to appropriate backend services based on path prefixes.
 
-**Location:** `services/gateways/api-gateway/`  
+**Location:** `services/control-plane/api-gateway/`  
 **Port:** 6000 (PRIMARY ENTRY POINT)  
 **Type:** FastAPI application  
 **Language:** Python 3.11  
@@ -345,7 +345,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
 
 Provider-agnostic LLM access with intelligent provider selection, automatic retries, and smart fallback. Centralized gateway for all LLM requests with support for multiple providers.
 
-**Location:** `services/gateways/litellm-service/`  
+**Location:** `services/control-plane/litellm-service/`  
 **Port:** 8001  
 **Type:** FastAPI application  
 **Language:** Python 3.11  

@@ -11,7 +11,7 @@ Registration, discovery, search, and versioning for MCP servers and their tools.
 
 ## Overview
 
-Distinct from the [MCP Gateway](../../gateways/mcp-gateway/): the Gateway is the
+Distinct from the [MCP Gateway](../mcp-gateway/): the Gateway is the
 **runtime path** for calling tools (live discovery from the servers themselves,
 authentication, invocation, retries, dead-letter handling). The Registry is the
 **catalog** -- what MCP servers and tools exist, who owns them, which versions

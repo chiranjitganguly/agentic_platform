@@ -7,7 +7,7 @@ For the repository's directory layout and which service lives where, see
 resource budgets, and day-to-day operational commands only.
 
 **Note:** the `mcp-gateway` referenced throughout this file is
-`services/data-plane/mcp-gateway`, the lightweight local-dev MCP Gateway.
+`services/control-plane/mcp-gateway`, the lightweight local-dev MCP Gateway.
 Production deployments use Kuadrant MCP Gateway via Helm instead — see
 `docs/STRUCTURE.md`'s "MCP Gateway" section.
 

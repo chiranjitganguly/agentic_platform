@@ -128,6 +128,18 @@ jobs:
             type=semver,pattern={{version}}
             type=sha
 
+      # Most contexts below are repo root (".") with an explicit
+      # dockerfile: path, not each service's own directory -- most
+      # services here depend on sdk/platform-sdk via a Dockerfile COPY
+      # of sdk/platform-sdk/ plus a [tool.uv.sources] path dependency
+      # (../../../sdk/platform-sdk), which only resolves if the build
+      # context mirrors the repo's real directory layout. Matches
+      # docker-compose.yml's build.context/dockerfile pattern for the
+      # same reason -- see the comment atop each service's own Dockerfile.
+      # agent-runtime is the one exception: it has no platform-sdk
+      # dependency and its Dockerfile COPYs are relative to its own
+      # directory, so it keeps that directory as its build context.
+
       - name: Build and push agent-runtime
         uses: docker/build-push-action@v4
         with:
@@ -140,7 +152,8 @@ jobs:
       - name: Build and push workflow-engine
         uses: docker/build-push-action@v4
         with:
-          context: ./services/data-plane/workflow-engine
+          context: .
+          file: ./services/data-plane/workflow-engine/Dockerfile
           push: true
           tags: ghcr.io/${{ github.repository }}/workflow-engine:latest
           cache-from: type=gha
@@ -149,7 +162,8 @@ jobs:
       - name: Build and push agent-registry
         uses: docker/build-push-action@v4
         with:
-          context: ./services/control-plane/agent-registry
+          context: .
+          file: ./services/control-plane/agent-registry/Dockerfile
           push: true
           tags: ghcr.io/${{ github.repository }}/agent-registry:latest
           cache-from: type=gha
@@ -158,7 +172,8 @@ jobs:
       - name: Build and push mcp-registry
         uses: docker/build-push-action@v4
         with:
-          context: ./services/control-plane/mcp-registry
+          context: .
+          file: ./services/control-plane/mcp-registry/Dockerfile
           push: true
           tags: ghcr.io/${{ github.repository }}/mcp-registry:latest
           cache-from: type=gha
@@ -167,7 +182,8 @@ jobs:
       - name: Build and push mcp-gateway
         uses: docker/build-push-action@v4
         with:
-          context: ./services/data-plane/mcp-gateway
+          context: .
+          file: ./services/control-plane/mcp-gateway/Dockerfile
           push: true
           tags: ghcr.io/${{ github.repository }}/mcp-gateway:latest
           cache-from: type=gha
@@ -176,7 +192,8 @@ jobs:
       - name: Build and push memory-service
         uses: docker/build-push-action@v4
         with:
-          context: ./services/platform/memory-service
+          context: .
+          file: ./services/platform/memory-service/Dockerfile
           push: true
           tags: ghcr.io/${{ github.repository }}/memory-service:latest
           cache-from: type=gha
@@ -185,7 +202,8 @@ jobs:
       - name: Build and push artifact-service
         uses: docker/build-push-action@v4
         with:
-          context: ./services/platform/artifact-service
+          context: .
+          file: ./services/platform/artifact-service/Dockerfile
           push: true
           tags: ghcr.io/${{ github.repository }}/artifact-service:latest
           cache-from: type=gha
@@ -194,7 +212,8 @@ jobs:
       - name: Build and push api-gateway
         uses: docker/build-push-action@v4
         with:
-          context: ./services/gateways/api-gateway
+          context: .
+          file: ./services/control-plane/api-gateway/Dockerfile
           push: true
           tags: ghcr.io/${{ github.repository }}/api-gateway:latest
           cache-from: type=gha
@@ -203,7 +222,8 @@ jobs:
       - name: Build and push litellm-service
         uses: docker/build-push-action@v4
         with:
-          context: ./services/gateways/litellm-service
+          context: .
+          file: ./services/control-plane/litellm-service/Dockerfile
           push: true
           tags: ghcr.io/${{ github.repository }}/litellm-service:latest
           cache-from: type=gha
@@ -212,7 +232,8 @@ jobs:
       - name: Build and push platform-api
         uses: docker/build-push-action@v4
         with:
-          context: ./services/platform/api
+          context: .
+          file: ./services/platform/api/Dockerfile
           push: true
           tags: ghcr.io/${{ github.repository }}/platform-api:latest
           cache-from: type=gha
