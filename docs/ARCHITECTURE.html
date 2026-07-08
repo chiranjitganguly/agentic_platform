@@ -1,0 +1,1240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Platform — Architecture Reference</title>
+<style>
+  @font-face {
+    font-family: "JetBrains Mono";
+    src: local("JetBrains Mono"), local("Menlo"), local("Consolas");
+  }
+
+  :root {
+    --ink: #171a20;
+    --ink-soft: #4a4f5c;
+    --paper: #f7f5ef;
+    --paper-raised: #fffdf8;
+    --accent: #c8722e;
+    --accent-soft: #e8b487;
+    --accent-wash: #f4e3d3;
+    --teal: #3d6b66;
+    --teal-soft: #a9c9c4;
+    --teal-wash: #e2ece9;
+    --rule: rgba(23, 26, 32, 0.12);
+    --rule-strong: rgba(23, 26, 32, 0.22);
+    --code-bg: #1d2129;
+    --code-fg: #e8e6df;
+    --code-accent: #e0a26a;
+    --shadow: 0 1px 2px rgba(23, 26, 32, 0.06), 0 8px 24px -12px rgba(23, 26, 32, 0.18);
+    --radius: 3px;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #e9e7e0;
+      --ink-soft: #a3a8b4;
+      --paper: #14161c;
+      --paper-raised: #1b1e26;
+      --accent: #e29456;
+      --accent-soft: #8a5a30;
+      --accent-wash: #2c2119;
+      --teal: #7fb0a9;
+      --teal-soft: #3a5854;
+      --teal-wash: #182220;
+      --rule: rgba(233, 231, 224, 0.14);
+      --rule-strong: rgba(233, 231, 224, 0.26);
+      --code-bg: #0e1015;
+      --code-fg: #dcdad2;
+      --code-accent: #e29456;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px -12px rgba(0, 0, 0, 0.5);
+    }
+  }
+  :root[data-theme="dark"] {
+    --ink: #e9e7e0;
+    --ink-soft: #a3a8b4;
+    --paper: #14161c;
+    --paper-raised: #1b1e26;
+    --accent: #e29456;
+    --accent-soft: #8a5a30;
+    --accent-wash: #2c2119;
+    --teal: #7fb0a9;
+    --teal-soft: #3a5854;
+    --teal-wash: #182220;
+    --rule: rgba(233, 231, 224, 0.14);
+    --rule-strong: rgba(233, 231, 224, 0.26);
+    --code-bg: #0e1015;
+    --code-fg: #dcdad2;
+    --code-accent: #e29456;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px -12px rgba(0, 0, 0, 0.5);
+  }
+  :root[data-theme="light"] {
+    --ink: #171a20;
+    --ink-soft: #4a4f5c;
+    --paper: #f7f5ef;
+    --paper-raised: #fffdf8;
+    --accent: #c8722e;
+    --accent-soft: #e8b487;
+    --accent-wash: #f4e3d3;
+    --teal: #3d6b66;
+    --teal-soft: #a9c9c4;
+    --teal-wash: #e2ece9;
+    --rule: rgba(23, 26, 32, 0.12);
+    --rule-strong: rgba(23, 26, 32, 0.22);
+    --code-bg: #1d2129;
+    --code-fg: #e8e6df;
+    --code-accent: #e0a26a;
+    --shadow: 0 1px 2px rgba(23, 26, 32, 0.06), 0 8px 24px -12px rgba(23, 26, 32, 0.18);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15.5px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection { background: var(--accent-soft); color: var(--ink); }
+
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  a:focus-visible, button:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  code, .mono { font-family: var(--mono); }
+
+  h1, h2, h3, h4 { text-wrap: balance; font-weight: 700; letter-spacing: -0.01em; }
+
+  /* ---------- Shell ---------- */
+  .shell {
+    display: grid;
+    grid-template-columns: 268px minmax(0, 1fr);
+    max-width: 1400px;
+    margin: 0 auto;
+  }
+
+  /* ---------- Sidebar ---------- */
+  .sidebar {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    overflow-y: auto;
+    padding: 28px 20px 40px 28px;
+    border-right: 1px solid var(--rule);
+  }
+  .sidebar::-webkit-scrollbar { width: 6px; }
+  .sidebar::-webkit-scrollbar-thumb { background: var(--rule-strong); border-radius: 3px; }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .brand-mark {
+    width: 11px; height: 11px;
+    background: var(--accent);
+    border-radius: 2px;
+    flex: none;
+    margin-bottom: 2px;
+  }
+  .brand-name {
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+  .brand-sub {
+    font-size: 11.5px;
+    color: var(--ink-soft);
+    margin: 2px 0 22px;
+    padding-left: 19px;
+  }
+
+  .nav-group { margin-bottom: 4px; }
+  .nav-eyebrow {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    margin: 20px 0 8px;
+  }
+  .nav-group:first-of-type .nav-eyebrow { margin-top: 0; }
+  .navlink {
+    display: block;
+    font-size: 13.3px;
+    color: var(--ink-soft);
+    padding: 5px 0 5px 19px;
+    border-left: 2px solid transparent;
+    margin-left: -1px;
+  }
+  .navlink:hover { color: var(--ink); text-decoration: none; }
+  .navlink.l2 { padding-left: 32px; font-size: 12.6px; }
+
+  .sidebar-foot {
+    margin-top: 28px;
+    padding-top: 16px;
+    border-top: 1px solid var(--rule);
+    font-size: 11.5px;
+    color: var(--ink-soft);
+    padding-left: 19px;
+  }
+
+  /* ---------- Main content ---------- */
+  main { min-width: 0; padding: 0 0 120px; }
+
+  .hero {
+    padding: 56px 56px 40px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .hero-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 18px;
+  }
+  .hero-eyebrow::before {
+    content: "";
+    width: 16px; height: 1px;
+    background: var(--accent);
+  }
+  .hero h1 {
+    font-size: clamp(30px, 4vw, 42px);
+    line-height: 1.08;
+    margin: 0 0 16px;
+    max-width: 15ch;
+  }
+  .hero p.lede {
+    font-size: 17px;
+    color: var(--ink-soft);
+    max-width: 62ch;
+    margin: 0 0 28px;
+    line-height: 1.65;
+  }
+  .hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .meta-chip {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    padding: 5px 10px;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius);
+    color: var(--ink-soft);
+  }
+  .meta-chip b { color: var(--ink); font-weight: 600; }
+
+  section.doc-section {
+    padding: 52px 56px;
+    border-bottom: 1px solid var(--rule);
+    scroll-margin-top: 16px;
+  }
+  section.doc-section:last-of-type { border-bottom: none; }
+
+  .section-head { margin-bottom: 30px; max-width: 74ch; }
+  .section-kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--teal);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .section-head h2 {
+    font-size: 26px;
+    margin: 0 0 12px;
+  }
+  .section-head p {
+    color: var(--ink-soft);
+    font-size: 15px;
+    max-width: 68ch;
+  }
+
+  p { max-width: 68ch; }
+  .full p { max-width: none; }
+
+  /* ---------- Diagram ---------- */
+  .diagram-frame {
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    box-shadow: var(--shadow);
+    padding: 28px 28px 20px;
+    overflow-x: auto;
+  }
+  .diagram-frame svg { display: block; margin: 0 auto; min-width: 760px; }
+  .diagram-caption {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-top: 14px;
+    font-size: 12px;
+    color: var(--ink-soft);
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .legend-swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+
+  /* ---------- Layer grid ---------- */
+  .layer-block {
+    margin-top: 36px;
+    padding-top: 32px;
+    border-top: 1px dashed var(--rule-strong);
+  }
+  .layer-block:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+
+  .layer-title-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+  .layer-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--paper-raised);
+    background: var(--ink);
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    flex: none;
+  }
+  .layer-title-row h3 { font-size: 19px; margin: 0; }
+  .layer-desc { color: var(--ink-soft); font-size: 14px; max-width: 68ch; margin: 0 0 20px; }
+
+  .comp-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 14px;
+    margin-top: 18px;
+  }
+  .comp-card {
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .comp-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .comp-name { font-weight: 700; font-size: 14px; }
+  .comp-port {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--teal);
+    white-space: nowrap;
+  }
+  .comp-desc { font-size: 12.8px; color: var(--ink-soft); margin: 0 0 10px; line-height: 1.55; }
+  .comp-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+  .tag {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 2px 7px;
+    background: var(--teal-wash);
+    color: var(--teal);
+    border-radius: 2px;
+  }
+  .tag.accent { background: var(--accent-wash); color: var(--accent); }
+
+  /* ---------- Stack table ---------- */
+  .stack-table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 13.4px; }
+  .stack-table th {
+    text-align: left;
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    font-weight: 700;
+    padding: 0 14px 10px 0;
+    border-bottom: 1px solid var(--rule-strong);
+  }
+  .stack-table td {
+    padding: 11px 14px 11px 0;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  .stack-table tr:last-child td { border-bottom: none; }
+  .stack-table td.tech { font-family: var(--mono); font-weight: 600; color: var(--accent); white-space: nowrap; }
+  .stack-table td.why { color: var(--ink-soft); }
+
+  /* ---------- Callouts ---------- */
+  .callout-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+    margin-top: 20px;
+  }
+  .callout {
+    padding: 18px 20px;
+    border-radius: var(--radius);
+    border-left: 3px solid var(--accent);
+    background: var(--accent-wash);
+  }
+  .callout.teal { border-left-color: var(--teal); background: var(--teal-wash); }
+  .callout h4 {
+    font-size: 13.5px;
+    margin: 0 0 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .callout p { font-size: 13px; color: var(--ink-soft); margin: 0; max-width: none; }
+  .callout code { font-size: 12px; }
+
+  /* ---------- Practice list ---------- */
+  .practice-list { display: flex; flex-direction: column; gap: 0; margin-top: 8px; }
+  .practice {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 24px;
+    padding: 20px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .practice:last-child { border-bottom: none; }
+  .practice-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--accent);
+    padding-top: 2px;
+  }
+  .practice-body h4 { font-size: 15px; margin: 0 0 6px; }
+  .practice-body p { font-size: 13.6px; color: var(--ink-soft); margin: 0; }
+  .practice-body code { color: var(--ink); }
+
+  /* ---------- Code block ---------- */
+  pre.code-block {
+    background: var(--code-bg);
+    color: var(--code-fg);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    overflow-x: auto;
+    font-size: 12.6px;
+    line-height: 1.65;
+    margin: 16px 0 0;
+  }
+  pre.code-block .c1 { color: #8b8f98; }
+  pre.code-block .kw { color: var(--code-accent); }
+  pre.code-block .st { color: #9fc98f; }
+  code.inline {
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 0.9em;
+  }
+
+  /* ---------- Flow steps ---------- */
+  .flow {
+    display: flex;
+    flex-direction: column;
+    margin-top: 8px;
+  }
+  .flow-step {
+    display: grid;
+    grid-template-columns: 34px minmax(0,1fr);
+    gap: 16px;
+  }
+  .flow-marker {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .flow-dot {
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex: none;
+    margin-top: 6px;
+  }
+  .flow-line {
+    width: 1px;
+    flex: 1;
+    background: var(--rule-strong);
+    margin: 4px 0;
+  }
+  .flow-step:last-child .flow-line { display: none; }
+  .flow-content { padding-bottom: 26px; }
+  .flow-content h4 { font-size: 14px; margin: 0 0 4px; }
+  .flow-content p { font-size: 13.4px; color: var(--ink-soft); margin: 0; }
+
+  /* ---------- Two-col ---------- */
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+
+  /* ---------- Footer ---------- */
+  .doc-footer {
+    padding: 40px 56px 80px;
+    color: var(--ink-soft);
+    font-size: 12.5px;
+  }
+  .doc-footer .rule { height: 1px; background: var(--rule); margin-bottom: 24px; }
+
+  /* ---------- Scoped mobile ---------- */
+  @media (max-width: 880px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .hero, section.doc-section { padding-left: 24px; padding-right: 24px; }
+    .practice { grid-template-columns: 1fr; gap: 6px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="shell">
+  <!-- ============ SIDEBAR ============ -->
+  <nav class="sidebar" aria-label="Table of contents">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <span class="brand-name">Agent Platform</span>
+    </div>
+    <div class="brand-sub">Architecture Reference</div>
+
+    <div class="nav-group">
+      <a class="navlink" href="#overview">Overview</a>
+      <a class="navlink" href="#architecture-map">System Map</a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-eyebrow">Layers</div>
+      <a class="navlink" href="#control-plane">Control Plane</a>
+      <a class="navlink" href="#data-plane">Data Plane</a>
+      <a class="navlink" href="#platform-layer">Platform Layer</a>
+      <a class="navlink" href="#reference-impl">Reference Agents &amp; Tools</a>
+      <a class="navlink" href="#shared-infra">Shared Infrastructure</a>
+      <a class="navlink" href="#observability">Observability Stack</a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-eyebrow">Deep Dives</div>
+      <a class="navlink" href="#request-flow">Request Flow</a>
+      <a class="navlink" href="#mcp-model">MCP Tool Model</a>
+      <a class="navlink" href="#deployment">Deployment Targets</a>
+      <a class="navlink" href="#security">Security Model</a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-eyebrow">Engineering</div>
+      <a class="navlink" href="#best-practices">Best Practices</a>
+      <a class="navlink" href="#highlights">Architecture Highlights</a>
+      <a class="navlink" href="#stack-summary">Tech Stack Index</a>
+    </div>
+
+    <div class="sidebar-foot">
+      Monorepo · Python 3.11+ · uv<br>Docker Compose (dev) → Kubernetes (prod)
+    </div>
+  </nav>
+
+  <!-- ============ MAIN ============ -->
+  <main>
+
+    <!-- HERO -->
+    <header class="hero" id="overview">
+      <div class="hero-eyebrow">Internal reference documentation</div>
+      <h1>A modular, open-source platform for hosting and observing AI agents</h1>
+      <p class="lede">
+        Agent Platform runs LangGraph, LangChain, and Google ADK agents behind a
+        common control plane — discovery, routing, workflow durability, and
+        observability are shared services, not something each agent reimplements.
+        Every component runs identically in Docker Compose for local development
+        and Kubernetes for production.
+      </p>
+      <div class="hero-meta">
+        <span class="meta-chip"><b>27</b> services</span>
+        <span class="meta-chip"><b>4</b> compose profiles</span>
+        <span class="meta-chip">Python <b>3.11+</b></span>
+        <span class="meta-chip">Package mgr <b>uv</b></span>
+        <span class="meta-chip">Runtime parity <b>Compose → K8s</b></span>
+      </div>
+    </header>
+
+    <!-- SYSTEM MAP -->
+    <section class="doc-section" id="architecture-map">
+      <div class="section-head">
+        <div class="section-kicker">01 — System Map</div>
+        <h2>Four layers, one shared substrate</h2>
+        <p>
+          Services are grouped by what they do, not by when they were added.
+          Control plane handles discovery and ingress; the data plane executes
+          agents and durable workflows; the platform layer provides cross-cutting
+          capabilities every service can depend on; and a shared infrastructure
+          floor — Postgres, Redis, Kafka, MinIO, Vault — backs all three.
+        </p>
+      </div>
+
+      <div class="diagram-frame">
+        <svg viewBox="0 0 1080 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="mapTitle">
+          <title id="mapTitle">Agent Platform layered architecture diagram</title>
+          <defs>
+            <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L6,3 L0,6 Z" fill="var(--ink-soft)"></path>
+            </marker>
+          </defs>
+          <style>
+            .lyr-label { font: 700 11px var(--mono, monospace); fill: var(--ink-soft); letter-spacing: 0.06em; text-transform: uppercase; }
+            .box { fill: var(--paper-raised); stroke: var(--rule-strong); stroke-width: 1; rx: 4; }
+            .box-name { font: 700 12.5px var(--sans, sans-serif); fill: var(--ink); }
+            .box-port { font: 500 10px var(--mono, monospace); fill: var(--ink-soft); }
+            .lane { fill: none; stroke: var(--rule); stroke-width: 1; stroke-dasharray: 3 3; }
+            .conn { stroke: var(--ink-soft); stroke-width: 1.1; fill: none; opacity: 0.55; marker-end: url(#arrow); }
+          </style>
+
+          <!-- clients -->
+          <rect x="420" y="10" width="240" height="34" class="box" stroke="var(--accent)" stroke-width="1.4"></rect>
+          <text x="540" y="31" text-anchor="middle" class="box-name">Client / Agent Caller</text>
+
+          <!-- Control plane lane -->
+          <rect x="30" y="70" width="1020" height="150" class="lane"></rect>
+          <text x="46" y="90" class="lyr-label">Control Plane — discovery + ingress</text>
+
+          <rect x="46" y="102" width="150" height="46" class="box" stroke="var(--accent)"></rect>
+          <text x="121" y="122" text-anchor="middle" class="box-name">API Gateway</text>
+          <text x="121" y="138" text-anchor="middle" class="box-port">:6000</text>
+
+          <rect x="212" y="102" width="150" height="46" class="box" stroke="var(--accent)"></rect>
+          <text x="287" y="122" text-anchor="middle" class="box-name">Kong OSS</text>
+          <text x="287" y="138" text-anchor="middle" class="box-port">:8000 (alt gateway)</text>
+
+          <rect x="378" y="102" width="150" height="46" class="box"></rect>
+          <text x="453" y="122" text-anchor="middle" class="box-name">Agent Registry</text>
+          <text x="453" y="138" text-anchor="middle" class="box-port">:8003</text>
+
+          <rect x="544" y="102" width="150" height="46" class="box"></rect>
+          <text x="619" y="122" text-anchor="middle" class="box-name">MCP Registry</text>
+          <text x="619" y="138" text-anchor="middle" class="box-port">:8004</text>
+
+          <rect x="710" y="102" width="150" height="46" class="box"></rect>
+          <text x="785" y="122" text-anchor="middle" class="box-name">MCP Gateway</text>
+          <text x="785" y="138" text-anchor="middle" class="box-port">:8002</text>
+
+          <rect x="876" y="102" width="150" height="46" class="box"></rect>
+          <text x="951" y="122" text-anchor="middle" class="box-name">Backstage</text>
+          <text x="951" y="138" text-anchor="middle" class="box-port">:3000</text>
+
+          <rect x="46" y="164" width="150" height="46" class="box"></rect>
+          <text x="121" y="184" text-anchor="middle" class="box-name">LiteLLM Service</text>
+          <text x="121" y="200" text-anchor="middle" class="box-port">:8001</text>
+
+          <!-- data plane lane -->
+          <rect x="30" y="238" width="1020" height="110" class="lane"></rect>
+          <text x="46" y="258" class="lyr-label">Data Plane — execution</text>
+
+          <rect x="46" y="270" width="200" height="60" class="box" stroke="var(--teal)"></rect>
+          <text x="146" y="294" text-anchor="middle" class="box-name">Agent Runtime</text>
+          <text x="146" y="311" text-anchor="middle" class="box-port">:8005</text>
+
+          <rect x="278" y="270" width="200" height="60" class="box" stroke="var(--teal)"></rect>
+          <text x="378" y="294" text-anchor="middle" class="box-name">Workflow Engine</text>
+          <text x="378" y="311" text-anchor="middle" class="box-port">:8006 · Temporal client</text>
+
+          <rect x="530" y="270" width="230" height="60" class="box" stroke="var(--teal)" stroke-dasharray="4 3"></rect>
+          <text x="645" y="294" text-anchor="middle" class="box-name">Sample Agents</text>
+          <text x="645" y="311" text-anchor="middle" class="box-port">LangGraph :8011 · ADK :8010</text>
+
+          <rect x="792" y="270" width="234" height="60" class="box" stroke="var(--teal)" stroke-dasharray="4 3"></rect>
+          <text x="909" y="294" text-anchor="middle" class="box-name">Sample MCP Server</text>
+          <text x="909" y="311" text-anchor="middle" class="box-port">echo-tools</text>
+
+          <!-- platform lane -->
+          <rect x="30" y="366" width="1020" height="110" class="lane"></rect>
+          <text x="46" y="386" class="lyr-label">Platform — cross-cutting capabilities</text>
+
+          <rect x="46" y="398" width="200" height="60" class="box"></rect>
+          <text x="146" y="422" text-anchor="middle" class="box-name">Platform API</text>
+          <text x="146" y="439" text-anchor="middle" class="box-port">:7000</text>
+
+          <rect x="278" y="398" width="200" height="60" class="box"></rect>
+          <text x="378" y="422" text-anchor="middle" class="box-name">Memory Service</text>
+          <text x="378" y="439" text-anchor="middle" class="box-port">:8007</text>
+
+          <rect x="510" y="398" width="200" height="60" class="box"></rect>
+          <text x="610" y="422" text-anchor="middle" class="box-name">Artifact Service</text>
+          <text x="610" y="439" text-anchor="middle" class="box-port">:8008</text>
+
+          <!-- infra lane -->
+          <rect x="30" y="494" width="1020" height="120" class="lane"></rect>
+          <text x="46" y="514" class="lyr-label">Shared Infrastructure</text>
+
+          <rect x="46" y="526" width="130" height="70" class="box"></rect>
+          <text x="111" y="550" text-anchor="middle" class="box-name">PostgreSQL</text>
+          <text x="111" y="566" text-anchor="middle" class="box-port">+ pgvector</text>
+          <text x="111" y="580" text-anchor="middle" class="box-port">:5432</text>
+
+          <rect x="196" y="526" width="130" height="70" class="box"></rect>
+          <text x="261" y="550" text-anchor="middle" class="box-name">Redis</text>
+          <text x="261" y="566" text-anchor="middle" class="box-port">cache + STM</text>
+          <text x="261" y="580" text-anchor="middle" class="box-port">:6379</text>
+
+          <rect x="346" y="526" width="130" height="70" class="box"></rect>
+          <text x="411" y="550" text-anchor="middle" class="box-name">MinIO</text>
+          <text x="411" y="566" text-anchor="middle" class="box-port">S3-compatible</text>
+          <text x="411" y="580" text-anchor="middle" class="box-port">:9000</text>
+
+          <rect x="496" y="526" width="130" height="70" class="box"></rect>
+          <text x="561" y="550" text-anchor="middle" class="box-name">Kafka</text>
+          <text x="561" y="566" text-anchor="middle" class="box-port">KRaft mode</text>
+          <text x="561" y="580" text-anchor="middle" class="box-port">:9092</text>
+
+          <rect x="646" y="526" width="130" height="70" class="box"></rect>
+          <text x="711" y="550" text-anchor="middle" class="box-name">Temporal</text>
+          <text x="711" y="566" text-anchor="middle" class="box-port">workflow engine</text>
+          <text x="711" y="580" text-anchor="middle" class="box-port">:7233</text>
+
+          <rect x="796" y="526" width="130" height="70" class="box"></rect>
+          <text x="861" y="550" text-anchor="middle" class="box-name">Vault</text>
+          <text x="861" y="566" text-anchor="middle" class="box-port">secrets</text>
+          <text x="861" y="580" text-anchor="middle" class="box-port">:8200</text>
+
+          <rect x="946" y="526" width="104" height="70" class="box"></rect>
+          <text x="998" y="550" text-anchor="middle" class="box-name">Observability</text>
+          <text x="998" y="566" text-anchor="middle" class="box-port">OTel · Jaeger</text>
+          <text x="998" y="580" text-anchor="middle" class="box-port">Prom · Grafana</text>
+
+          <!-- connectors -->
+          <path class="conn" d="M540,44 L540,68"></path>
+          <path class="conn" d="M121,148 L121,162"></path>
+          <path class="conn" d="M453,148 L453,236 L146,236 L146,268"></path>
+          <path class="conn" d="M785,148 L785,236 L909,236 L909,268"></path>
+          <path class="conn" d="M378,330 L378,364 L378,396"></path>
+          <path class="conn" d="M146,596 L146,614"></path>
+        </svg>
+
+        <div class="diagram-caption">
+          <div class="legend">
+            <span class="legend-item"><span class="legend-swatch" style="background:var(--accent)"></span>Ingress / edge</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:var(--teal)"></span>Execution</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:var(--ink-soft)"></span>Data / metadata</span>
+          </div>
+          <span>Ports shown are host-side <code class="inline">docker-compose.yml</code> mappings.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ CONTROL PLANE ============ -->
+    <section class="doc-section" id="control-plane">
+      <div class="section-head">
+        <div class="section-kicker">02 — Layer</div>
+        <h2>Control Plane</h2>
+        <p>
+          Everything that answers <em>"what exists, is it healthy, and how do I
+          reach it"</em> — plus the edge-facing gateways that route external
+          traffic in. Grouped together because they're both about ingress and
+          discovery, not agent execution.
+        </p>
+      </div>
+
+      <div class="layer-block">
+        <div class="comp-grid">
+
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">API Gateway</span><span class="comp-port">:6000</span></div>
+            <p class="comp-desc">Single entry point for platform traffic. Path-prefixed routing to every backend service, rate limiting, request forwarding, upstream health aggregation.</p>
+            <div class="comp-tags"><span class="tag">FastAPI</span><span class="tag">httpx</span><span class="tag">custom</span></div>
+          </div>
+
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">Kong OSS</span><span class="comp-port">:8000</span></div>
+            <p class="comp-desc">Additional gateway option running DB-less/declarative — same routes as the custom gateway, no Kong-managed database. Alongside, not a replacement.</p>
+            <div class="comp-tags"><span class="tag accent">Kong 3.7</span><span class="tag">declarative config</span></div>
+          </div>
+
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">Agent Registry</span><span class="comp-port">:8003</span></div>
+            <p class="comp-desc">Registration, versioning, health tracking, and search for every agent in the platform. Owns the catalog; never executes agents.</p>
+            <div class="comp-tags"><span class="tag">FastAPI</span><span class="tag">SQLAlchemy</span><span class="tag">Postgres</span></div>
+          </div>
+
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">MCP Registry</span><span class="comp-port">:8004</span></div>
+            <p class="comp-desc">Registration and search for MCP servers and their tools. The catalog counterpart to the MCP Gateway's runtime path.</p>
+            <div class="comp-tags"><span class="tag">FastAPI</span><span class="tag">SQLAlchemy</span><span class="tag">Postgres</span></div>
+          </div>
+
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">MCP Gateway</span><span class="comp-port">:8002</span></div>
+            <p class="comp-desc">Runtime tool invocation path. Discovers tool schemas live from registered MCP servers, exposes a namespaced catalog, routes calls — agents never talk to MCP servers directly.</p>
+            <div class="comp-tags"><span class="tag">FastAPI</span><span class="tag">mcp SDK</span><span class="tag">local/dev only</span></div>
+          </div>
+
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">LiteLLM Service</span><span class="comp-port">:8001</span></div>
+            <p class="comp-desc">The platform's only sanctioned path to LLM providers. Routing, automatic fallback, retries, cost tracking. No service imports a provider SDK directly.</p>
+            <div class="comp-tags"><span class="tag accent">LiteLLM</span><span class="tag">FastAPI</span></div>
+          </div>
+
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">Backstage</span><span class="comp-port">:3000</span></div>
+            <p class="comp-desc">Developer portal — single pane of glass with custom plugins for the Agent Registry, MCP Registry, Temporal, Langfuse, LiteLLM, plus TechDocs.</p>
+            <div class="comp-tags"><span class="tag accent">Backstage</span><span class="tag">TypeScript</span><span class="tag">Postgres-backed</span></div>
+          </div>
+
+        </div>
+
+        <div class="callout-grid">
+          <div class="callout">
+            <h4>Two MCP Gateway implementations</h4>
+            <p>Local dev runs the lightweight FastAPI gateway above. Production deploys <a href="#" onclick="return false">Kuadrant MCP Gateway</a> instead — Envoy-based, requires a Kubernetes cluster with Gateway API and Istio. Selected by deployment path, never by a runtime flag.</p>
+          </div>
+          <div class="callout teal">
+            <h4>Why API Gateway <em>and</em> Kong</h4>
+            <p>The custom gateway is transparent and easy to extend in Python; Kong OSS brings a mature plugin ecosystem for production concerns (auth, rate limiting, observability plugins) without rewriting routing logic twice.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ DATA PLANE ============ -->
+    <section class="doc-section" id="data-plane">
+      <div class="section-head">
+        <div class="section-kicker">03 — Layer</div>
+        <h2>Data Plane</h2>
+        <p>Where agent execution and durable workflow orchestration actually happen. Deliberately small — everything else is a supporting service this layer calls into.</p>
+      </div>
+
+      <div class="layer-block">
+        <div class="comp-grid">
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">Agent Runtime</span><span class="comp-port">:8005</span></div>
+            <p class="comp-desc">Hosts and executes agent processes. Standalone service — no shared-SDK dependency, so it can evolve its execution model independently.</p>
+            <div class="comp-tags"><span class="tag">FastAPI</span><span class="tag">standalone</span></div>
+          </div>
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">Workflow Engine</span><span class="comp-port">:8006</span></div>
+            <p class="comp-desc">Temporal client and worker integration. Owns multi-step, durable business processes — retries, timers, compensation logic — distinct from an agent's own reasoning loop.</p>
+            <div class="comp-tags"><span class="tag accent">Temporal SDK</span><span class="tag">FastAPI</span></div>
+          </div>
+        </div>
+
+        <div class="callout-grid" style="margin-top:24px">
+          <div class="callout teal">
+            <h4>The LangGraph / Temporal split</h4>
+            <p>LangGraph owns agent <em>reasoning</em> — the in-memory loop of thought, tool call, observation. Temporal owns <em>durability</em> — a process that must survive a pod restart, retry a failed step, or run compensation logic. They're never asked to do each other's job.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ PLATFORM LAYER ============ -->
+    <section class="doc-section" id="platform-layer">
+      <div class="section-head">
+        <div class="section-kicker">04 — Layer</div>
+        <h2>Platform Layer</h2>
+        <p>Cross-cutting capabilities that agents and services depend on but that aren't discovery, routing, or execution in themselves — memory, artifacts, and a generic API skeleton.</p>
+      </div>
+
+      <div class="layer-block">
+        <div class="comp-grid">
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">Platform API</span><span class="comp-port">:7000</span></div>
+            <p class="comp-desc">Generic health/status/metrics skeleton — a starting point for platform-level endpoints that don't yet warrant their own service.</p>
+            <div class="comp-tags"><span class="tag">FastAPI</span></div>
+          </div>
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">Memory Service</span><span class="comp-port">:8007</span></div>
+            <p class="comp-desc">Long-term memory via pgvector semantic search, short-term memory in Redis, and session memory — three memory horizons, one API.</p>
+            <div class="comp-tags"><span class="tag">FastAPI</span><span class="tag">pgvector</span><span class="tag">Redis</span></div>
+          </div>
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">Artifact Service</span><span class="comp-port">:8008</span></div>
+            <p class="comp-desc">Upload/download with presigned URLs; Postgres catalog for metadata, MinIO for object storage. Any file an agent produces or consumes goes through here.</p>
+            <div class="comp-tags"><span class="tag">FastAPI</span><span class="tag">MinIO</span><span class="tag">Postgres</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ REFERENCE IMPL ============ -->
+    <section class="doc-section" id="reference-impl">
+      <div class="section-head">
+        <div class="section-kicker">05 — Layer</div>
+        <h2>Reference Agents &amp; Tools</h2>
+        <p>Working examples, not stubs — the pattern every new agent or MCP server is expected to follow.</p>
+      </div>
+
+      <div class="layer-block">
+        <div class="comp-grid">
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">research-agent</span><span class="comp-port">:8011</span></div>
+            <p class="comp-desc">LangGraph reference implementation: typed state machine, LiteLLM-only model calls, Agent Card at <code class="inline">/card</code>, OpenTelemetry spans per node.</p>
+            <div class="comp-tags"><span class="tag accent">LangGraph</span><span class="tag accent">LangChain</span></div>
+          </div>
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">google-adk-agent</span><span class="comp-port">:8010</span></div>
+            <p class="comp-desc">Google ADK reference — demonstrates the platform's provider-agnostic agent framework story: LangGraph is the default, ADK is fully supported.</p>
+            <div class="comp-tags"><span class="tag accent">Google ADK</span></div>
+          </div>
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">echo-tools</span><span class="comp-port">MCP server</span></div>
+            <p class="comp-desc">Minimal MCP server exposing three tools. No database, no LLM calls — exists purely so gateway/registry integration has something real to point at.</p>
+            <div class="comp-tags"><span class="tag">mcp SDK</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ SHARED INFRA ============ -->
+    <section class="doc-section" id="shared-infra">
+      <div class="section-head">
+        <div class="section-kicker">06 — Layer</div>
+        <h2>Shared Infrastructure</h2>
+        <p>The stateful floor every layer above is built on. Started via Docker Compose profiles — <code class="inline">core</code> for the minimum viable set, up through <code class="inline">gateways</code> for the full stack.</p>
+      </div>
+
+      <div class="layer-block">
+        <table class="stack-table">
+          <thead><tr><th>Component</th><th>Technology</th><th>Role</th></tr></thead>
+          <tbody>
+            <tr><td>Operational database</td><td class="tech">PostgreSQL 16</td><td class="why">Metadata, audit trails, per-service databases provisioned by a single init script</td></tr>
+            <tr><td>Vector store</td><td class="tech">pgvector</td><td class="why">Long-term semantic memory, colocated with operational data rather than a separate vector DB</td></tr>
+            <tr><td>Cache</td><td class="tech">Redis 7</td><td class="why">Session cache, rate-limit counters, short-term memory</td></tr>
+            <tr><td>Object storage</td><td class="tech">MinIO</td><td class="why">S3-compatible artifact storage, portable across cloud and on-prem</td></tr>
+            <tr><td>Event streaming</td><td class="tech">Kafka (KRaft)</td><td class="why">Durable async events only — agent lifecycle, workflow state, audit — never request/response</td></tr>
+            <tr><td>Workflow durability</td><td class="tech">Temporal</td><td class="why">Retries, timers, compensation logic for multi-step business processes</td></tr>
+            <tr><td>Secrets</td><td class="tech">HashiCorp Vault</td><td class="why">Dev-mode locally; production secret rotation and dynamic credentials</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============ OBSERVABILITY ============ -->
+    <section class="doc-section" id="observability">
+      <div class="section-head">
+        <div class="section-kicker">07 — Layer</div>
+        <h2>Observability Stack</h2>
+        <p>Every service emits traces, metrics, and structured logs by default — instrumentation is not opt-in per service.</p>
+      </div>
+
+      <div class="layer-block">
+        <div class="comp-grid">
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">Prometheus</span><span class="comp-port">:9090</span></div>
+            <p class="comp-desc">Scrapes <code class="inline">/metrics</code> from every service on a fixed interval.</p>
+            <div class="comp-tags"><span class="tag">metrics</span></div>
+          </div>
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">Grafana</span><span class="comp-port">:3001</span></div>
+            <p class="comp-desc">Dashboards over Prometheus data; provisioned datasources for Jaeger too.</p>
+            <div class="comp-tags"><span class="tag">dashboards</span></div>
+          </div>
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">Jaeger</span><span class="comp-port">:16686</span></div>
+            <p class="comp-desc">Distributed trace visualization. Every service is instrumented with OpenTelemetry auto-instrumentation for FastAPI and httpx.</p>
+            <div class="comp-tags"><span class="tag">tracing</span></div>
+          </div>
+          <div class="comp-card">
+            <div class="comp-card-head"><span class="comp-name">Langfuse</span><span class="comp-port">:3002</span></div>
+            <p class="comp-desc">LLM-specific observability — prompt traces, token costs, evaluations. Wired in once, at LiteLLM, via <code class="inline">success_callback</code>/<code class="inline">failure_callback</code>, so every agent's LLM usage is traced without touching agent code.</p>
+            <div class="comp-tags"><span class="tag accent">opt-in</span></div>
+          </div>
+        </div>
+
+        <div class="callout-grid" style="margin-top:24px">
+          <div class="callout">
+            <h4>One choke point, full coverage</h4>
+            <p>Rather than instrumenting Langfuse per-agent, it's wired into the single LLM gateway every agent already routes through — new agents get LLM tracing for free.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ REQUEST FLOW ============ -->
+    <section class="doc-section" id="request-flow">
+      <div class="section-head">
+        <div class="section-kicker">08 — Deep Dive</div>
+        <h2>Request Flow: an agent invoking a tool</h2>
+        <p>The path a request takes from an external caller through to a tool result, and why each hop exists.</p>
+      </div>
+
+      <div class="flow">
+        <div class="flow-step">
+          <div class="flow-marker"><div class="flow-dot"></div><div class="flow-line"></div></div>
+          <div class="flow-content">
+            <h4>Caller → API Gateway <code class="inline">:6000</code></h4>
+            <p>Request lands at the single entry point. Rate limiting and correlation-ID assignment happen here, before anything else sees the request.</p>
+          </div>
+        </div>
+        <div class="flow-step">
+          <div class="flow-marker"><div class="flow-dot"></div><div class="flow-line"></div></div>
+          <div class="flow-content">
+            <h4>Gateway → Agent Runtime</h4>
+            <p>Path-prefix routing forwards to the agent's hosting process. The gateway never knows what the agent does internally — just where to send the bytes.</p>
+          </div>
+        </div>
+        <div class="flow-step">
+          <div class="flow-marker"><div class="flow-dot"></div><div class="flow-line"></div></div>
+          <div class="flow-content">
+            <h4>Agent reasons, needs a tool → MCP Gateway <code class="inline">:8002</code></h4>
+            <p>The agent never calls an MCP server directly. It asks the gateway's namespaced catalog for a <code class="inline">{server_id}.{tool_name}</code>, and the gateway resolves which server owns it.</p>
+          </div>
+        </div>
+        <div class="flow-step">
+          <div class="flow-marker"><div class="flow-dot"></div><div class="flow-line"></div></div>
+          <div class="flow-content">
+            <h4>MCP Gateway → MCP server</h4>
+            <p>A fresh streamable-HTTP session opens to the backing server, authenticates with that server's own credentials, invokes the tool, and translates any failure into one of the gateway's typed error codes.</p>
+          </div>
+        </div>
+        <div class="flow-step">
+          <div class="flow-marker"><div class="flow-dot"></div></div>
+          <div class="flow-content">
+            <h4>Agent needs a model call → LiteLLM Service <code class="inline">:8001</code></h4>
+            <p>The only path to any LLM provider. LiteLLM applies fallback/retry policy, records cost, and forwards the trace to Langfuse — all invisible to the agent's own code.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ MCP MODEL ============ -->
+    <section class="doc-section" id="mcp-model">
+      <div class="section-head">
+        <div class="section-kicker">09 — Deep Dive</div>
+        <h2>MCP tool model: Registry vs. Gateway</h2>
+        <p>Two services that sound similar and are commonly confused — they operate on different timescales and own different responsibilities.</p>
+      </div>
+
+      <div class="split">
+        <div>
+          <h4 style="font-size:15px;margin-bottom:6px">MCP Registry <span class="comp-port">:8004</span></h4>
+          <p style="font-size:13.6px;color:var(--ink-soft)">The <strong>catalog</strong>. What servers and tools exist, who owns them, which versions are published. Answered at design time — when a developer is looking for a tool to wire into a new agent.</p>
+        </div>
+        <div>
+          <h4 style="font-size:15px;margin-bottom:6px">MCP Gateway <span class="comp-port">:8002</span></h4>
+          <p style="font-size:13.6px;color:var(--ink-soft)">The <strong>runtime path</strong>. Live discovery from the servers themselves, authentication, invocation, retries. Answered at request time — every single tool call goes through it.</p>
+        </div>
+      </div>
+
+      <pre class="code-block"><span class="c1"># Agent never does this:</span>
+<span class="kw">import</span> httpx
+<span class="kw">await</span> httpx.post(<span class="st">"http://echo-tools-mcp-server:8000/mcp"</span>, ...)
+
+<span class="c1"># Agent always does this instead — MCP Gateway resolves the server:</span>
+<span class="kw">await</span> httpx.post(
+    <span class="st">"http://mcp-gateway:8000/tools/invoke"</span>,
+    json={<span class="st">"tool_id"</span>: <span class="st">"echo-tools.echo"</span>, <span class="st">"args"</span>: {...}},
+)</pre>
+    </section>
+
+    <!-- ============ DEPLOYMENT ============ -->
+    <section class="doc-section" id="deployment">
+      <div class="section-head">
+        <div class="section-kicker">10 — Deep Dive</div>
+        <h2>Deployment Targets</h2>
+        <p>The same containers run in both environments — configuration changes, architecture does not.</p>
+      </div>
+
+      <table class="stack-table">
+        <thead><tr><th>Environment</th><th>Orchestrator</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>Local development</td><td class="tech">Docker Compose</td><td class="why">Profiles: <code class="inline">core</code> → <code class="inline">platform</code> → <code class="inline">observability</code> → <code class="inline">gateways</code>, each additive</td></tr>
+          <tr><td>Production</td><td class="tech">Kubernetes</td><td class="why">Helm charts per component; MCP Gateway swaps to Kuadrant, API Gateway can add Kong</td></tr>
+          <tr><td>Container runtime</td><td class="tech">OrbStack / Docker Desktop</td><td class="why">OrbStack recommended for lower memory footprint on Mac</td></tr>
+          <tr><td>GitOps</td><td class="tech">Argo CD (planned)</td><td class="why">Declarative deployment from the same Helm charts</td></tr>
+        </tbody>
+      </table>
+
+      <div class="callout-grid" style="margin-top:24px">
+        <div class="callout teal">
+          <h4>Two complete Helm charts exist today</h4>
+          <p><code class="inline">infrastructure/helm/mcp-gateway-kuadrant/</code> wraps the upstream Kuadrant chart; <code class="inline">infrastructure/helm/kong/</code> wraps Kong OSS in the same DB-less mode used locally. The root chart currently only wires up Bitnami subcharts — per-service templates are the next milestone.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ SECURITY ============ -->
+    <section class="doc-section" id="security">
+      <div class="section-head">
+        <div class="section-kicker">11 — Deep Dive</div>
+        <h2>Security Model</h2>
+      </div>
+
+      <div class="split">
+        <div>
+          <h4 style="font-size:14px">Authentication &amp; authorization</h4>
+          <p style="font-size:13.6px;color:var(--ink-soft)">JWT on every API surface; RBAC enforced at the service layer, not the gateway alone — a compromised gateway can't grant itself broader access. Vault handles secret rotation.</p>
+        </div>
+        <div>
+          <h4 style="font-size:14px">Secrets management</h4>
+          <p style="font-size:13.6px;color:var(--ink-soft)">Nothing committed to git; <code class="inline">.env</code> for local dev only. Production uses Vault-issued dynamic credentials; SPIFFE/SPIRE planned for mutual TLS between meshed services in Kubernetes.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ BEST PRACTICES ============ -->
+    <section class="doc-section" id="best-practices">
+      <div class="section-head">
+        <div class="section-kicker">12 — Engineering</div>
+        <h2>Best Practices Enforced</h2>
+        <p>Conventions applied uniformly across all 27 services, not left to individual discretion.</p>
+      </div>
+
+      <div class="practice-list">
+        <div class="practice">
+          <div class="practice-label">Async-first</div>
+          <div class="practice-body">
+            <h4>Every I/O path is non-blocking</h4>
+            <p>No service performs a synchronous database call or HTTP request inside a request handler. <code class="inline">async def</code> is the default, not the exception.</p>
+          </div>
+        </div>
+        <div class="practice">
+          <div class="practice-label">Type safety</div>
+          <div class="practice-body">
+            <h4>Type hints mandatory, mypy in strict mode</h4>
+            <p>Pydantic models validate every request and response boundary; nothing crosses a service boundary as an untyped dict.</p>
+          </div>
+        </div>
+        <div class="practice">
+          <div class="practice-label">DI over globals</div>
+          <div class="practice-body">
+            <h4>Dependency injection, not module-level state</h4>
+            <p>Loggers, repositories, and clients are passed as FastAPI <code class="inline">Depends()</code> parameters, keeping every function's dependencies visible in its signature.</p>
+          </div>
+        </div>
+        <div class="practice">
+          <div class="practice-label">Repository pattern</div>
+          <div class="practice-body">
+            <h4>Persistence is abstracted behind an interface</h4>
+            <p>Business logic depends on an abstract <code class="inline">AgentRepository</code>, not SQLAlchemy directly — swapping the storage backend never touches service logic.</p>
+          </div>
+        </div>
+        <div class="practice">
+          <div class="practice-label">Twelve-Factor</div>
+          <div class="practice-body">
+            <h4>Config lives in the environment, never in code</h4>
+            <p>Every setting is an env var with a typed <code class="inline">Settings</code> class default; no environment-specific branches inside application code.</p>
+          </div>
+        </div>
+        <div class="practice">
+          <div class="practice-label">Provider-agnostic</div>
+          <div class="practice-body">
+            <h4>Zero direct LLM provider imports, enforced</h4>
+            <p><code class="inline">openai</code>, <code class="inline">anthropic</code>, <code class="inline">google.generativeai</code> imports anywhere outside <code class="inline">litellm-service</code> are treated as a bug, not a style violation.</p>
+          </div>
+        </div>
+        <div class="practice">
+          <div class="practice-label">Health contract</div>
+          <div class="practice-body">
+            <h4><code class="inline">/health/live</code> and <code class="inline">/health/ready</code> on every service</h4>
+            <p>Liveness never checks dependencies; readiness does — the distinction Kubernetes probes rely on to avoid killing a pod that's merely waiting on a slow downstream.</p>
+          </div>
+        </div>
+        <div class="practice">
+          <div class="practice-label">Structured logs</div>
+          <div class="practice-body">
+            <h4>JSON logs via structlog, correlation ID threaded through</h4>
+            <p>Every log line is machine-parseable and carries the request's correlation ID end to end, from gateway to backing service.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ HIGHLIGHTS ============ -->
+    <section class="doc-section" id="highlights">
+      <div class="section-head">
+        <div class="section-kicker">13 — Engineering</div>
+        <h2>Architecture Highlights</h2>
+        <p>Decisions that shaped the platform's shape, and why each one was made deliberately rather than by default.</p>
+      </div>
+
+      <div class="callout-grid">
+        <div class="callout">
+          <h4>Modular monorepo, independent deployment</h4>
+          <p>One repository, one shared SDK, consistent tooling — but every service ships its own container and can deploy on its own schedule. Monorepo for developer experience, not for a shared release train.</p>
+        </div>
+        <div class="callout teal">
+          <h4>LangGraph reasoning ≠ Temporal durability</h4>
+          <p>The platform never conflates "the agent is thinking" with "this business process must survive a crash." Two different engines, two different jobs, explicitly not merged.</p>
+        </div>
+        <div class="callout">
+          <h4>LiteLLM as the only LLM door</h4>
+          <p>One choke point buys cost tracking, fallback, and provider independence for free — and makes "which model is this agent actually calling" a one-place-to-look question.</p>
+        </div>
+        <div class="callout teal">
+          <h4>MCP Gateway prevents direct coupling</h4>
+          <p>No agent holds a connection to an MCP server. This means adding, removing, or moving a tool server is a registry change, never an agent code change.</p>
+        </div>
+        <div class="callout">
+          <h4>Kafka reserved for durability, not chatter</h4>
+          <p>Asynchronous events only — lifecycle changes, workflow state, audit. Request/response traffic stays on synchronous HTTP/JSON-RPC, where latency actually matters.</p>
+        </div>
+        <div class="callout teal">
+          <h4>Backstage as the single pane of glass</h4>
+          <p>Rather than a bespoke admin UI, the platform extends an established developer-portal framework with custom plugins — agent/tool discovery and monitoring live in one place developers already know.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ STACK SUMMARY ============ -->
+    <section class="doc-section" id="stack-summary">
+      <div class="section-head">
+        <div class="section-kicker">14 — Reference</div>
+        <h2>Tech Stack Index</h2>
+        <p>Every core technology across the platform, in one table.</p>
+      </div>
+
+      <table class="stack-table">
+        <thead><tr><th>Category</th><th>Technology</th><th>Used for</th></tr></thead>
+        <tbody>
+          <tr><td>Language / runtime</td><td class="tech">Python 3.11+</td><td class="why">All services; type hints mandatory</td></tr>
+          <tr><td>Package management</td><td class="tech">uv</td><td class="why">Fast, reproducible dependency resolution across the monorepo</td></tr>
+          <tr><td>API framework</td><td class="tech">FastAPI + Pydantic</td><td class="why">Every HTTP service, API-first design</td></tr>
+          <tr><td>Agent framework</td><td class="tech">LangGraph + LangChain</td><td class="why">Primary agent reasoning framework</td></tr>
+          <tr><td>Agent framework (alt)</td><td class="tech">Google ADK</td><td class="why">Alternate, fully-supported agent SDK</td></tr>
+          <tr><td>Workflow durability</td><td class="tech">Temporal</td><td class="why">Multi-step business processes, compensation logic</td></tr>
+          <tr><td>Tool protocol</td><td class="tech">MCP (Model Context Protocol)</td><td class="why">Standardized tool schema and invocation</td></tr>
+          <tr><td>LLM access</td><td class="tech">LiteLLM</td><td class="why">Sole provider-agnostic path to every LLM</td></tr>
+          <tr><td>Relational store</td><td class="tech">PostgreSQL 16 + pgvector</td><td class="why">Operational data and vector search, colocated</td></tr>
+          <tr><td>Cache</td><td class="tech">Redis 7</td><td class="why">Session state, short-term memory, rate limits</td></tr>
+          <tr><td>Object storage</td><td class="tech">MinIO</td><td class="why">S3-compatible artifact storage</td></tr>
+          <tr><td>Event streaming</td><td class="tech">Kafka (KRaft)</td><td class="why">Durable async events</td></tr>
+          <tr><td>Secrets</td><td class="tech">HashiCorp Vault</td><td class="why">Credential storage and rotation</td></tr>
+          <tr><td>Tracing</td><td class="tech">OpenTelemetry + Jaeger</td><td class="why">Distributed tracing, vendor-neutral instrumentation</td></tr>
+          <tr><td>Metrics</td><td class="tech">Prometheus + Grafana</td><td class="why">Collection and dashboards</td></tr>
+          <tr><td>LLM observability</td><td class="tech">Langfuse</td><td class="why">Prompt traces, cost, evaluation — wired at LiteLLM</td></tr>
+          <tr><td>Logging</td><td class="tech">structlog</td><td class="why">Structured JSON logs, correlation-ID propagation</td></tr>
+          <tr><td>Developer portal</td><td class="tech">Backstage</td><td class="why">Discovery, catalog browsing, monitoring dashboards</td></tr>
+          <tr><td>API gateway</td><td class="tech">Custom FastAPI + Kong OSS</td><td class="why">Two ingress options, same backend routes</td></tr>
+          <tr><td>Local orchestration</td><td class="tech">Docker Compose</td><td class="why">Profile-gated local development</td></tr>
+          <tr><td>Production orchestration</td><td class="tech">Kubernetes + Helm</td><td class="why">Identical containers, environment-specific values</td></tr>
+          <tr><td>Testing</td><td class="tech">pytest</td><td class="why">Unit, integration, and per-service test suites</td></tr>
+          <tr><td>Linting / formatting</td><td class="tech">Ruff</td><td class="why">Fast, unified lint + format across the monorepo</td></tr>
+          <tr><td>Type checking</td><td class="tech">mypy (strict)</td><td class="why">Enforced in CI on every push</td></tr>
+          <tr><td>CI/CD</td><td class="tech">GitHub Actions</td><td class="why">Lint, type-check, test, and image build on every push</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer class="doc-footer">
+      <div class="rule"></div>
+      Agent Platform — internal architecture reference. Reflects the services, ports, and profiles defined in <code class="inline">docker-compose.yml</code> and <code class="inline">CLAUDE.md</code> at time of writing.
+    </footer>
+
+  </main>
+</div>
+</body>
+</html>

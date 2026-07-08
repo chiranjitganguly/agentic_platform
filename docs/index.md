@@ -6,6 +6,8 @@ LangChain, and optionally Google ADK.
 
 - [Architecture](ARCHITECTURE.md) — control plane / data plane / shared
   services layout, key architectural decisions
+- [Architecture (visual reference)](ARCHITECTURE.html) — the same content
+  as above, as a diagram-based HTML page; open directly in a browser
 - [Structure](STRUCTURE.md) — canonical repo layout, per-service ports and
   purpose, MCP Gateway's two implementations
 

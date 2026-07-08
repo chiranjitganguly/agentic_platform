@@ -1,577 +1,434 @@
+# Agent Platform — System Architecture
 
-# Enterprise Agent Platform - System Architecture
+Comprehensive documentation of the system design, components, interactions,
+and deployment patterns for the Agent Platform.
 
-Comprehensive documentation of the system design, components, interactions, and deployment patterns for the Enterprise Agent Platform.
+**Last Updated:** July 8, 2026
+**Status:** Core platform, control-plane gateways, and observability stack
+implemented and running end-to-end in Docker Compose. Kubernetes/Helm is
+partial — see [Deployment Targets](#deployment-targets).
 
-**Last Updated:** July 5, 2026
-**Version:** 0.3.0
-**Status:** Production-Ready (Core Services + API Gateway + LiteLLM)
+A rendered, diagram-based version of this document lives at
+[`ARCHITECTURE.html`](./ARCHITECTURE.html) — open it in a browser for the
+visual system map and component cards. This file is the canonical text
+reference; keep both in sync when the architecture changes.
 
 ---
 
 ## Table of Contents
 
 1. [System Overview](#system-overview)
-2. [Architectural Layers](#architectural-layers)
-3. [Core Services](#core-services)
-4. [Infrastructure & Data Layer](#infrastructure--data-layer)
-5. [Observability Stack](#observability-stack)
-6. [Control Plane](#control-plane)
-7. [Data Flow](#data-flow)
-8. [Security Architecture](#security-architecture)
-9. [Deployment Patterns](#deployment-patterns)
-10. [Design Decisions](#design-decisions)
-11. [Future Architecture](#future-architecture)
+2. [Control Plane](#control-plane)
+3. [Data Plane](#data-plane)
+4. [Platform Layer](#platform-layer)
+5. [Reference Agents & Tools](#reference-agents--tools)
+6. [Shared Infrastructure](#shared-infrastructure)
+7. [Observability Stack](#observability-stack)
+8. [Request Flow](#request-flow)
+9. [MCP Tool Model: Registry vs. Gateway](#mcp-tool-model-registry-vs-gateway)
+10. [Deployment Targets](#deployment-targets)
+11. [Security Model](#security-model)
+12. [Best Practices Enforced](#best-practices-enforced)
+13. [Architecture Highlights](#architecture-highlights)
+14. [Tech Stack Index](#tech-stack-index)
 
 ---
 
 ## System Overview
 
-### High-Level Architecture
+Agent Platform runs LangGraph, LangChain, and Google ADK agents behind a
+common control plane — discovery, routing, workflow durability, and
+observability are shared services, not something each agent reimplements.
+Every component runs identically in Docker Compose for local development
+and Kubernetes for production.
+
+Services are grouped into four layers by what they do, not by when they
+were added:
+
+- **Control plane** — discovery, registration, and edge-facing gateways
+- **Data plane** — agent execution and durable workflow orchestration
+- **Platform layer** — cross-cutting capabilities (memory, artifacts)
+- **Shared infrastructure** — the stateful floor all three layers depend on
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                         Client Applications                         │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  ┌──────────────────────────────────────────────────────────────┐  │
-│  │            API Gateway (Port 6000)                           │  │
-│  │  ├─ Universal routing endpoint                               │  │
-│  │  ├─ Rate limiting (1000 req/min per IP)                      │  │
-│  │  ├─ Upstream health checking                                 │  │
-│  │  ├─ Request forwarding with headers                          │  │
-│  │  ├─ Metrics collection                                       │  │
-│  │  └─ OpenTelemetry tracing                                    │  │
-│  └──────────────────────────────────────────────────────────────┘  │
-│                           │                                        │
-│  ┌──────────────┬─────────┴──────────────┬──────────────────────┐  │
-│  │              │                        │                      │  │
-│  ▼              ▼                        ▼                      ▼  │
-│ Platform API  Agent Registry          LiteLLM Service     MCP Gateway
-│ (7000)        (8003)                  (8001)              (8002)
-│ - Status      - Discovery             - Chat              - Tools
-│ - Health      - Versions              - Embeddings        - Schemas
-│ - Metrics     - Search                - Providers         - Discovery
-│               - Tags                  - Fallback
-│ - Status      - Discovery             - LLM routing       - Tools
-│ - Health      - Versions              - Cost tracking     - Schemas
-│ - Metrics     - Search                - Fallback          - Discovery
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-                            │
-         ┌──────────────────┼──────────────────┐
-         │                  │                  │
-    ┌────▼─────┐    ┌──────▼────────┐   ┌────▼──────┐
-    │PostgreSQL│    │Redis (Cache)  │   │MinIO      │
-    │+ pgvector│    │+ Persistence  │   │(Storage)  │
-    └──────────┘    └───────────────┘   └───────────┘
-         │
-    ┌────▼─────────────────────────────────┐
-    │  Kafka (KRaft) - Event Streaming    │
-    │  └─ Agent lifecycle events           │
-    │  └─ Workflow state changes           │
-    │  └─ Audit logs                       │
-    └────┬─────────────────────────────────┘
-         │
-    ┌────▼──────────────────────────────────┐
-    │  Temporal - Workflow Orchestration   │
-    │  └─ Multi-step workflows             │
-    │  └─ Durability guarantees            │
-    │  └─ Compensation logic               │
-    └────────────────────────────────────────┘
-
-┌──────────────────────────────────────────────────────────────────────┐
-│             Observability Stack (Complete)                           │
-├──────────────────────────────────────────────────────────────────────┤
-│ Prometheus (9090) ← Metrics Collection                              │
-│ Grafana (3001) ← Dashboards & Visualization                        │
-│ Jaeger (16686) ← Distributed Tracing (OpenTelemetry)               │
-│ Langfuse (3002) ← LLM Monitoring & Cost Tracking                   │
-└──────────────────────────────────────────────────────────────────────┘
-
-┌──────────────────────────────────────────────────────────────────────┐
-│             Control Plane (Orchestration & Management)               │
-├──────────────────────────────────────────────────────────────────────┤
-│ Backstage (3000) - Developer Portal                                 │
-│ ├─ Agent Registry UI                                                │
-│ ├─ Workflow Registry                                                │
-│ ├─ MCP Server Registry                                              │
-│ └─ System Monitoring Dashboards                                     │
-│                                                                      │
-│ Vault (8200) - Secrets Management                                   │
-│ ├─ API keys & credentials                                           │
-│ ├─ LLM provider secrets                                             │
-│ └─ Database passwords                                               │
-└──────────────────────────────────────────────────────────────────────┘
+                          ┌─────────────────────────┐
+                          │   Client / Agent Caller   │
+                          └────────────┬─────────────┘
+                                       │
+┌──────────────────────────────────────────────────────────────────────────┐
+│ CONTROL PLANE — discovery + ingress                                      │
+│                                                                          │
+│  API Gateway   Kong OSS      Agent Registry   MCP Registry               │
+│  :6000         :8000         :8003            :8004                     │
+│                                                                          │
+│  MCP Gateway   Backstage     LiteLLM Service                            │
+│  :8002         :3000         :8001                                      │
+└──────────────────────────────────────────────────────────────────────────┘
+                                       │
+┌──────────────────────────────────────────────────────────────────────────┐
+│ DATA PLANE — execution                                                   │
+│                                                                          │
+│  Agent Runtime      Workflow Engine       Sample Agents                  │
+│  :8005              :8006 (Temporal)      LangGraph :8011 · ADK :8010    │
+└──────────────────────────────────────────────────────────────────────────┘
+                                       │
+┌──────────────────────────────────────────────────────────────────────────┐
+│ PLATFORM — cross-cutting capabilities                                    │
+│                                                                          │
+│  Platform API       Memory Service        Artifact Service               │
+│  :7000              :8007                 :8008                         │
+└──────────────────────────────────────────────────────────────────────────┘
+                                       │
+┌──────────────────────────────────────────────────────────────────────────┐
+│ SHARED INFRASTRUCTURE                                                    │
+│                                                                          │
+│  PostgreSQL   Redis   MinIO   Kafka   Temporal   Vault   Observability   │
+│  + pgvector   :6379   :9000   :9092   :7233      :8200   OTel/Jaeger/    │
+│  :5432                                                    Prom/Grafana   │
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
-### System Principles
+### Core Design Principles
 
-**Core Design Principles:**
-
-1. **Async-First Design** — All I/O operations are non-blocking
-2. **Type Safety** — 100% type hints, mypy strict mode
-3. **Observability** — Logging, tracing, metrics everywhere
-4. **Modularity** — Clear service boundaries, API-based communication
-5. **Provider Agnostic** — LiteLLM for all LLM access
-6. **Twelve-Factor App** — Environment-based configuration
-7. **Production Ready** — Health checks, graceful shutdown, error handling
-
----
-
-## Architectural Layers
-
-### 1. API Layer (Presentation & Interface)
-
-**Purpose:** HTTP interfaces for system access and control
-
-**Current Services:**
-- **Platform API** (Port 7000)
-  - Core infrastructure endpoints
-  - Health checks (liveness/readiness)
-  - Metrics export
-  - OpenAPI documentation
-
-- **Agent Registry** (Port 8003)
-  - Agent registration & discovery
-  - Version management
-  - Search & filtering
-  - Health status tracking
-
-**Key Characteristics:**
-- FastAPI for high performance
-- Pydantic for request/response validation
-- OpenAPI documentation auto-generated
-- Comprehensive error handling
-- JWT authentication ready
-
-### 2. Service Layer (Business Logic)
-
-**Purpose:** Core business operations and data management
-
-**Current Services:**
-- **Agent Registry Service**
-  - Agent lifecycle management
-  - Metadata persistence
-  - Search & discovery logic
-  - Health monitoring
-
-**Future Services:**
-- MCP Registry Service (Tool discovery)
-- Workflow Registry Service (Workflow management)
-- Agent Runtime (Agent execution)
-- Workflow Engine (Temporal integration)
-
-### 3. Gateway Layer (Integration & Routing)
-
-**Purpose:** External service integration and protocol bridging
-
-**Current Services:**
-- **LiteLLM Service** (Port 8001)
-  - Provider-agnostic LLM access
-  - Intelligent provider selection
-  - Automatic retries & fallback
-  - Multi-provider support (OpenAI, Azure, Anthropic, Ollama, vLLM)
-
-- **MCP Gateway** (Port 8002)
-  - Tool routing
-  - Schema discovery
-  - Error handling
-
-### 4. Data Layer (Persistence & Caching)
-
-**Purpose:** Durable data storage and high-speed access
-
-**Components:**
-
-**PostgreSQL**
-- All structured data
-- ACID guarantees
-- pgvector for embeddings
-- Connection pooling
-
-**Redis**
-- Session state
-- Query caching
-- Rate limiting
-- LRU eviction
-
-**MinIO**
-- Agent artifacts
-- Conversation histories
-- Model checkpoints
-- S3-compatible API
-
-**Kafka**
-- Event streaming
-- KRaft mode
-- Pub/Sub pattern
-- Durable persistence
-
-**Temporal**
-- Workflow state
-- Execution history
-- Compensation logic
-- Retry policies
+1. **Async-first** — every I/O path is non-blocking
+2. **Type safety** — type hints mandatory, mypy in strict mode
+3. **Observability by default** — traces, metrics, and structured logs on
+   every service, not opt-in
+4. **Modularity** — clear service boundaries, API-based communication only
+5. **Provider-agnostic** — LiteLLM is the only sanctioned path to any LLM
+6. **Twelve-Factor App** — configuration lives in the environment
+7. **Production-ready** — health checks, graceful shutdown, structured
+   error handling on every service
 
 ---
 
-## Core Services
+## Control Plane
 
-### API Gateway Service
+Everything that answers *"what exists, is it healthy, and how do I reach
+it"* — plus the edge-facing gateways that route external traffic in.
+Grouped together because they're both about ingress and discovery, not
+agent execution. All services live under `services/control-plane/`.
 
-**Location:** services/control-plane/api-gateway/
-**Port:** 6000 (ENTRY POINT)
-**Technology:** FastAPI + Python 3.11
-**Purpose:** Central routing and orchestration layer
+| Service | Port | Purpose | Stack |
+|---|---|---|---|
+| **API Gateway** | `:6000` | Single entry point for platform traffic. Path-prefixed routing to every backend service, rate limiting, request forwarding, upstream health aggregation. | FastAPI, httpx |
+| **Kong OSS** | `:8000` | Additional gateway option running DB-less/declarative — same routes as the custom gateway, no Kong-managed database. Alongside the custom gateway, not a replacement. | Kong 3.7, declarative config |
+| **Agent Registry** | `:8003` | Registration, versioning, health tracking, and search for every agent in the platform. Owns the catalog; never executes agents. | FastAPI, SQLAlchemy, PostgreSQL |
+| **MCP Registry** | `:8004` | Registration and search for MCP servers and their tools. The catalog counterpart to the MCP Gateway's runtime path. | FastAPI, SQLAlchemy, PostgreSQL |
+| **MCP Gateway** | `:8002` | Runtime tool-invocation path. Discovers tool schemas live from registered MCP servers, exposes a namespaced catalog, routes calls — agents never talk to MCP servers directly. Local/Docker Compose only; see below. | FastAPI, `mcp` SDK |
+| **LiteLLM Service** | `:8001` | The platform's only sanctioned path to LLM providers. Routing, automatic fallback, retries, cost tracking. No service imports a provider SDK directly. | LiteLLM, FastAPI |
+| **Backstage** | `:3000` | Developer portal — single pane of glass with custom plugins for the Agent Registry, MCP Registry, Temporal, Langfuse, and LiteLLM, plus TechDocs. | Backstage, TypeScript, Postgres-backed |
 
-**Key Features:**
-- Universal routing endpoint (`/{path:path}`)
-- Rate limiting (1000 req/min per IP)
-- Upstream health checking
-- Request forwarding with header preservation
-- Metrics collection & OpenTelemetry tracing
-- Timeout handling (configurable per service)
-- Error handling (502, 503, 504)
+### Two MCP Gateway implementations
 
-**Routing Configuration:**
-- `/platform/*` → Platform API (7000)
-- `/agents/*` → Agent Registry (8003)
-- `/llm/*` → LiteLLM Service (8001)
-- `/mcp/*` → MCP Gateway (8002)
+There are two separate MCP Gateway implementations, selected by deployment
+target rather than a runtime flag:
 
-### LiteLLM Service
+- **`services/control-plane/mcp-gateway/`** — the lightweight FastAPI
+  service above. Runs in Docker Compose, no Kubernetes/Envoy/Istio
+  dependency.
+- **Kuadrant MCP Gateway** — the production implementation, deployed via
+  Helm (`infrastructure/helm/mcp-gateway-kuadrant/`). Envoy-based,
+  requires a Kubernetes cluster with Gateway API and Istio; not runnable
+  in Docker Compose.
 
-**Location:** services/control-plane/litellm-service/
-**Port:** 8001
-**Technology:** FastAPI + Python 3.11
-**Purpose:** Provider-agnostic LLM access with intelligent selection and fallback
+`.env`'s `MCP_GATEWAY_MODE` (`lite` | `kuadrant`) documents which one a
+given environment targets — no application code reads it. Docker Compose
+always deploys the lite gateway; Helm/production always deploys Kuadrant.
 
-**Supported Providers:**
-- OpenAI (gpt-4, gpt-4-turbo, gpt-3.5-turbo) — Priority 100
-- Azure OpenAI (gpt-4, gpt-35-turbo) — Priority 200
-- Anthropic (claude-3-opus, sonnet, haiku) — Priority 150
-- Ollama (local, llama2, mistral) — Priority 300
-- vLLM (local, Meta Llama 2, Mistral) — Priority 400
+### Why API Gateway *and* Kong
 
-**Key Features:**
-- Provider abstraction layer (5 implementations)
-- Intelligent provider selection algorithm
-- Automatic retries with exponential backoff (1s, 2s, 4s)
-- Smart fallback to alternative providers
-- Continuous health monitoring
-- Prometheus metrics collection
-- OpenTelemetry distributed tracing
-- OpenAI API compatibility
-- Per-provider configuration
-
-**Endpoints:**
-- POST /v1/chat/completions — Chat completion
-- POST /v1/embeddings — Text embeddings
-- GET /v1/models — List available models
-- GET /v1/providers — Provider configuration
-- GET /health/live, /health/ready — Health checks
-- GET /metrics — Prometheus metrics
-
-**Provider Selection Algorithm:**
-1. Try preferred provider (if specified & healthy)
-2. Sort by priority (lower = higher)
-3. Select first healthy provider supporting model
-4. If fallback enabled: try any remaining provider
-5. Raise error if no provider available
-
-**Retry Strategy:**
-- Max retries: 3 (per-provider configurable)
-- Exponential backoff: 1s → 2s → 4s
-- Retries on: timeout, rate-limit (429), server errors (5xx)
-- No retry on: auth (401), invalid input (400)
-
-### Platform API Service
-
-**Location:** services/platform/api/
-**Port:** 7000
-**Technology:** FastAPI + Python 3.11
-**Purpose:** Foundation API infrastructure (accessed via Gateway at port 6000)
-
-**Key Features:**
-- 100% type-safe (mypy strict)
-- OpenTelemetry integration
-- Structured JSON logging
-- Prometheus metrics
-- Error handling middleware
-- Correlation ID tracking
-
-### Agent Registry Service
-
-**Location:** services/control-plane/agent-registry/
-**Port:** 8003
-**Technology:** FastAPI + SQLAlchemy + PostgreSQL
-**Purpose:** Agent discovery and lifecycle management (accessed via Gateway at port 6000)
-
-**Endpoints:** 12+ REST endpoints for:
-- Registration
-- Discovery
-- Search (advanced, by tag, by capability)
-- Version management
-- Health status
-- Metadata updates
-
-**Database Schema:**
-- agents table (20+ columns)
-- agent_versions table (version history)
-- GIN indexes for array searches
-- Optimized for common queries
+The custom gateway is transparent and easy to extend in Python; Kong OSS
+brings a mature plugin ecosystem for production concerns (auth, rate
+limiting, observability plugins) without rewriting routing logic twice.
+Kong runs DB-less in both Docker Compose (`infrastructure/docker/kong.yml`)
+and the production Helm chart (`infrastructure/helm/kong/`), so there's no
+separate Kong-managed database to operate.
 
 ---
 
-## Infrastructure & Data Layer
+## Data Plane
 
-### PostgreSQL Database
+Where agent execution and durable workflow orchestration actually happen.
+Deliberately small — everything else is a supporting service this layer
+calls into. Services live under `services/data-plane/`.
 
-- Version 16 (Alpine)
-- pgvector extension
-- Pool: 10 + 5 overflow
-- Databases: agent_platform, backstage, temporal, litellm, langfuse
+| Service | Port | Purpose | Stack |
+|---|---|---|---|
+| **Agent Runtime** | `:8005` | Hosts and executes agent processes. Standalone service — no shared-SDK dependency, so it can evolve its execution model independently. | FastAPI |
+| **Workflow Engine** | `:8006` | Temporal client and worker integration. Owns multi-step, durable business processes — retries, timers, compensation logic — distinct from an agent's own reasoning loop. | Temporal SDK, FastAPI |
 
-### Redis Cache
+### The LangGraph / Temporal split
 
-- Version 7 (Alpine)
-- Max Memory: 512MB
-- LRU eviction policy
-- AOF persistence
+LangGraph owns agent *reasoning* — the in-memory loop of thought, tool
+call, observation. Temporal owns *durability* — a process that must
+survive a pod restart, retry a failed step, or run compensation logic.
+They are never asked to do each other's job.
 
-### Kafka Event Streaming
+---
 
-- KRaft mode (no Zookeeper)
-- 3 partitions default
-- Topics: agent.lifecycle, workflow.*, audit.log
+## Platform Layer
+
+Cross-cutting capabilities that agents and services depend on but that
+aren't discovery, routing, or execution in themselves. Services live under
+`services/platform/`.
+
+| Service | Port | Purpose | Stack |
+|---|---|---|---|
+| **Platform API** | `:7000` | Generic health/status/metrics skeleton — a starting point for platform-level endpoints that don't yet warrant their own service. | FastAPI |
+| **Memory Service** | `:8007` | Long-term memory via pgvector semantic search, short-term memory in Redis, and session memory — three memory horizons, one API. | FastAPI, pgvector, Redis |
+| **Artifact Service** | `:8008` | Upload/download with presigned URLs; Postgres catalog for metadata, MinIO for object storage. Any file an agent produces or consumes goes through here. | FastAPI, MinIO, PostgreSQL |
+
+---
+
+## Reference Agents & Tools
+
+Working examples, not stubs — the pattern every new agent or MCP server is
+expected to follow. Live under `services/sample-agents/` and
+`services/sample-mcp-servers/`.
+
+| Service | Port | Purpose | Stack |
+|---|---|---|---|
+| **research-agent** | `:8011` | LangGraph reference implementation: typed state machine, LiteLLM-only model calls, Agent Card at `/card`, OpenTelemetry spans per node. | LangGraph, LangChain |
+| **google-adk-agent** | `:8010` | Google ADK reference — demonstrates the platform's provider-agnostic agent framework story: LangGraph is the default, ADK is fully supported. | Google ADK |
+| **echo-tools** | MCP server | Minimal MCP server exposing three tools. No database, no LLM calls — exists purely so gateway/registry integration has something real to point at. | `mcp` SDK |
+
+---
+
+## Shared Infrastructure
+
+The stateful floor every layer above is built on. Started via Docker
+Compose profiles — `core` for the minimum viable set, up through
+`gateways` for the full stack.
+
+| Component | Technology | Role |
+|---|---|---|
+| Operational database | PostgreSQL 16 | Metadata, audit trails, per-service databases provisioned by a single init script |
+| Vector store | pgvector | Long-term semantic memory, colocated with operational data rather than a separate vector DB |
+| Cache | Redis 7 | Session cache, rate-limit counters, short-term memory |
+| Object storage | MinIO | S3-compatible artifact storage, portable across cloud and on-prem |
+| Event streaming | Kafka (KRaft) | Durable async events only — agent lifecycle, workflow state, audit — never request/response |
+| Workflow durability | Temporal | Retries, timers, compensation logic for multi-step business processes |
+| Secrets | HashiCorp Vault | Dev-mode locally; production secret rotation and dynamic credentials |
 
 ---
 
 ## Observability Stack
 
-### Logging
+Every service emits traces, metrics, and structured logs by default —
+instrumentation is not opt-in per service.
 
-- Structured JSON via platform-sdk
-- All services → stdout
-- Correlation IDs for tracing
-- Log levels: DEBUG, INFO, WARNING, ERROR, CRITICAL
+| Component | Port | Role |
+|---|---|---|
+| **Prometheus** | `:9090` | Scrapes `/metrics` from every service on a fixed interval |
+| **Grafana** | `:3001` | Dashboards over Prometheus data; provisioned datasources for Jaeger too |
+| **Jaeger** | `:16686` | Distributed trace visualization. Every service is instrumented with OpenTelemetry auto-instrumentation for FastAPI and httpx |
+| **Langfuse** | `:3002` | LLM-specific observability — prompt traces, token costs, evaluations. Opt-in via `LANGFUSE_ENABLED` |
 
-### Metrics
-
-- Prometheus collection
-- Service-level metrics
-- Database metrics
-- Cache hit rates
-- LLM token tracking
-
-### Tracing
-
-- OpenTelemetry → Jaeger
-- Span hierarchy
-- Service name tags
-- Configurable sampling
+**One choke point, full coverage:** rather than instrumenting Langfuse
+per-agent, it's wired into the single LLM gateway (LiteLLM Service) every
+agent already routes through, via `success_callback`/`failure_callback`.
+New agents get LLM tracing for free without touching agent code.
 
 ---
 
-## Security Architecture
+## Request Flow
 
-### Authentication & Authorization
+The path a request takes from an external caller through to a tool
+result, and why each hop exists.
 
-- JWT tokens in Authorization header
-- Token validation via middleware
-- Configurable expiration (default: 24h)
-- Claims-based authorization
-
-### Data Protection
-
-- TLS 1.3 for all external APIs
-- Vault for secrets
-- Encrypted volumes
-- PII compliance
+1. **Caller → API Gateway `:6000`** — request lands at the single entry
+   point. Rate limiting and correlation-ID assignment happen here, before
+   anything else sees the request.
+2. **Gateway → Agent Runtime** — path-prefix routing forwards to the
+   agent's hosting process. The gateway never knows what the agent does
+   internally — just where to send the bytes.
+3. **Agent reasons, needs a tool → MCP Gateway `:8002`** — the agent
+   never calls an MCP server directly. It asks the gateway's namespaced
+   catalog for a `{server_id}.{tool_name}`, and the gateway resolves
+   which server owns it.
+4. **MCP Gateway → MCP server** — a fresh streamable-HTTP session opens
+   to the backing server, authenticates with that server's own
+   credentials, invokes the tool, and translates any failure into one of
+   the gateway's typed error codes.
+5. **Agent needs a model call → LiteLLM Service `:8001`** — the only
+   path to any LLM provider. LiteLLM applies fallback/retry policy,
+   records cost, and forwards the trace to Langfuse — all invisible to
+   the agent's own code.
 
 ---
 
-## Deployment Patterns
+## MCP Tool Model: Registry vs. Gateway
 
-### Local Development
+Two services that sound similar and are commonly confused — they operate
+on different timescales and own different responsibilities.
 
-```bash
-docker compose --profile platform up -d
+- **MCP Registry `:8004`** — the **catalog**. What servers and tools
+  exist, who owns them, which versions are published. Answered at design
+  time, when a developer is looking for a tool to wire into a new agent.
+- **MCP Gateway `:8002`** — the **runtime path**. Live discovery from the
+  servers themselves, authentication, invocation, retries. Answered at
+  request time, on every single tool call.
+
+```python
+# Agent never does this:
+import httpx
+await httpx.post("http://echo-tools-mcp-server:8000/mcp", ...)
+
+# Agent always does this instead — MCP Gateway resolves the server:
+await httpx.post(
+    "http://mcp-gateway:8000/tools/invoke",
+    json={"tool_id": "echo-tools.echo", "args": {...}},
+)
 ```
 
-**Profiles:**
-- core (750MB)
-- platform (2.6GB) ← RECOMMENDED
-- observability (complete)
-- gateways (all services)
+---
 
-### Kubernetes
+## Deployment Targets
 
-```bash
-helm install agent-platform ./infrastructure/helm/ \
-  --namespace production \
-  --values values-production.yaml
-```
+The same containers run in both environments — configuration changes,
+architecture does not.
+
+| Environment | Orchestrator | Notes |
+|---|---|---|
+| Local development | Docker Compose | Profiles: `core` → `platform` → `observability` → `gateways`, each additive |
+| Production | Kubernetes | Helm charts per component; MCP Gateway swaps to Kuadrant, API Gateway can add Kong |
+| Container runtime | OrbStack / Docker Desktop | OrbStack recommended for lower memory footprint on Mac |
+| GitOps | Argo CD (planned) | Declarative deployment from the same Helm charts — not yet implemented |
+
+**Two complete Helm charts exist today:**
+`infrastructure/helm/mcp-gateway-kuadrant/` wraps the upstream Kuadrant
+chart; `infrastructure/helm/kong/` wraps Kong OSS in the same DB-less mode
+used locally. The root chart (`infrastructure/helm/Chart.yaml`) currently
+only wires up Bitnami subcharts (Postgres/Redis/MinIO) — per-service
+templates for the platform's own services are the next milestone.
+`infrastructure/kubernetes/` is a README describing an intended
+`base/`/`overlays/`/`namespaces/` kustomize layout; none of those
+directories exist yet. Don't assume either reflects a working full-stack
+Kubernetes deployment beyond what's listed above as complete.
 
 ---
 
-## Design Decisions
+## Security Model
 
-### Why PostgreSQL + SQLAlchemy?
+**Authentication & authorization** — JWT on every API surface; RBAC
+enforced at the service layer, not the gateway alone, so a compromised
+gateway can't grant itself broader access. Vault handles secret rotation.
 
-✅ Strong consistency for agent metadata
-✅ ACID transactions
-✅ pgvector for embeddings
-✅ Mature Python ORM
+**Secrets management** — nothing committed to git; `.env` for local dev
+only (git-ignored). Production uses Vault-issued dynamic credentials;
+SPIFFE/SPIRE is planned for mutual TLS between meshed services in
+Kubernetes.
 
-### Why LiteLLM Service?
-
-✅ Provider abstraction
-✅ Cost tracking & quotas
-✅ Fallback strategy
-✅ Centralized logging
-
-### Why Temporal for Workflows?
-
-✅ Durable execution
-✅ Compensation logic
-✅ Time-based scheduling
-✅ Strong consistency
-
-### Why Kafka with KRaft?
-
-✅ Event durability
-✅ Replay capability
-✅ Topic partitioning
-✅ KRaft removes Zookeeper
+**Secret scanning** — GitHub Actions scan every commit for exposed
+secrets; pre-commit hooks catch common patterns locally before they're
+ever pushed.
 
 ---
 
-## Future Architecture
+## Best Practices Enforced
 
-### Phase 2: Agent Execution & Orchestration
+Conventions applied uniformly across every service, not left to
+individual discretion.
 
-- **Agent Runtime** — Execute LangGraph agents
-- **Workflow Engine** — Temporal integration
-- **Agent Orchestrator** — Multi-agent coordination
-
-### Phase 3: Control Plane Enhancement
-
-- **Backstage Integration** — Full UI
-- **Notification Service** — Alerts
-- **Audit Service** — Compliance logging
-- **Analytics Service** — Usage analytics
-
-### Phase 4: Advanced Features
-
-- **Prompt Registry** — Versioned prompts
-- **Model Registry** — Fine-tuned models
-- **Dataset Service** — Training data
-- **Evaluation Framework** — Agent testing
-
-### Phase 5: Enterprise Features
-
-- **Multi-tenancy** — Tenant isolation
-- **SAML Integration** — Enterprise SSO
-- **Advanced RBAC** — Fine-grained permissions
-- **Encryption Policies** — Customer-managed keys
+- **Async-first** — no service performs a synchronous database call or
+  HTTP request inside a request handler. `async def` is the default.
+- **Type safety** — Pydantic models validate every request/response
+  boundary; mypy runs in strict mode. Nothing crosses a service boundary
+  as an untyped dict.
+- **Dependency injection over globals** — loggers, repositories, and
+  clients are passed as FastAPI `Depends()` parameters, keeping every
+  function's dependencies visible in its signature.
+- **Repository pattern** — business logic depends on an abstract
+  repository interface, not SQLAlchemy directly; swapping the storage
+  backend never touches service logic.
+- **Twelve-Factor config** — every setting is an env var with a typed
+  `Settings` class default; no environment-specific branches inside
+  application code.
+- **Provider-agnostic, enforced** — `openai`, `anthropic`,
+  `google.generativeai` imports anywhere outside `litellm-service` are
+  treated as a bug, not a style violation.
+- **Health contract** — `/health/live` and `/health/ready` on every
+  service. Liveness never checks dependencies; readiness does — the
+  distinction Kubernetes probes rely on to avoid killing a pod that's
+  merely waiting on a slow downstream.
+- **Structured logs** — JSON logs via structlog, with the request's
+  correlation ID threaded end to end from gateway to backing service.
 
 ---
 
-## Version History
+## Architecture Highlights
 
-### v0.1.0 (July 5, 2026)
+Decisions that shaped the platform's shape, made deliberately rather than
+by default.
 
-**Completed:**
-- Platform SDK (13 modules)
-- Platform API Service (9 endpoints)
-- Agent Registry Service (12+ endpoints)
-- Docker Compose stack (22+ services)
-- Full observability (Prometheus, Grafana, Jaeger)
+- **Modular monorepo, independent deployment** — one repository, one
+  shared SDK, consistent tooling, but every service ships its own
+  container and can deploy on its own schedule.
+- **LangGraph reasoning ≠ Temporal durability** — the platform never
+  conflates "the agent is thinking" with "this business process must
+  survive a crash." Two different engines, two different jobs.
+- **LiteLLM as the only LLM door** — one choke point buys cost tracking,
+  fallback, and provider independence for free, and makes "which model
+  is this agent actually calling" a one-place-to-look question.
+- **MCP Gateway prevents direct coupling** — no agent holds a connection
+  to an MCP server. Adding, removing, or moving a tool server is a
+  registry change, never an agent code change.
+- **Kafka reserved for durability, not chatter** — asynchronous events
+  only (lifecycle changes, workflow state, audit); request/response
+  traffic stays on synchronous HTTP/JSON-RPC, where latency matters.
+- **Backstage as the single pane of glass** — rather than a bespoke admin
+  UI, the platform extends an established developer-portal framework
+  with custom plugins, so agent/tool discovery and monitoring live where
+  developers already look.
 
-**Status:** Production-ready for core services
+---
 
-### v0.2.0 (July 5, 2026)
+## Tech Stack Index
 
-**Completed:**
-- API Gateway Service (6000) - central routing layer
-- Universal request routing
-- Rate limiting middleware
-- Upstream health checking
-- Metrics collection
-- OpenTelemetry integration
-
-**Status:** Production-ready with API Gateway
-
-### v0.3.0 (Current - July 5, 2026)
-
-**Completed:**
-- LiteLLM Service (8001) - provider-agnostic LLM access
-- Provider abstraction (5 implementations)
-- Intelligent provider selection
-- Automatic retries with exponential backoff
-- Smart fallback to alternative providers
-- Health monitoring on all providers
-- Prometheus metrics & OpenTelemetry tracing
-- OpenAI API compatibility
-- Integration with API Gateway
-
-**Supported Providers:**
-- OpenAI (gpt-4, gpt-3.5-turbo)
-- Azure OpenAI
-- Anthropic (Claude 3)
-- Ollama (local)
-- vLLM (local)
-
-**Status:** Production-ready with LLM integration
-
-### v0.4.0 (Planned - Q3 2026)
-
-**Planned:**
-- Agent Runtime Service
-- Workflow Engine integration
-- MCP Registry Service
-- Backstage integration
-
-### v1.0.0 (Planned - Q4 2026)
-
-**Planned:**
-- Complete feature parity
-- Kubernetes production deployment
-- Enterprise features
+| Category | Technology | Used for |
+|---|---|---|
+| Language / runtime | Python 3.11+ | All services; type hints mandatory |
+| Package management | uv | Fast, reproducible dependency resolution across the monorepo |
+| API framework | FastAPI + Pydantic | Every HTTP service, API-first design |
+| Agent framework | LangGraph + LangChain | Primary agent reasoning framework |
+| Agent framework (alt) | Google ADK | Alternate, fully-supported agent SDK |
+| Workflow durability | Temporal | Multi-step business processes, compensation logic |
+| Tool protocol | MCP (Model Context Protocol) | Standardized tool schema and invocation |
+| LLM access | LiteLLM | Sole provider-agnostic path to every LLM |
+| Relational store | PostgreSQL 16 + pgvector | Operational data and vector search, colocated |
+| Cache | Redis 7 | Session state, short-term memory, rate limits |
+| Object storage | MinIO | S3-compatible artifact storage |
+| Event streaming | Kafka (KRaft) | Durable async events |
+| Secrets | HashiCorp Vault | Credential storage and rotation |
+| Tracing | OpenTelemetry + Jaeger | Distributed tracing, vendor-neutral instrumentation |
+| Metrics | Prometheus + Grafana | Collection and dashboards |
+| LLM observability | Langfuse | Prompt traces, cost, evaluation — wired at LiteLLM |
+| Logging | structlog | Structured JSON logs, correlation-ID propagation |
+| Developer portal | Backstage | Discovery, catalog browsing, monitoring dashboards |
+| API gateway | Custom FastAPI + Kong OSS | Two ingress options, same backend routes |
+| Local orchestration | Docker Compose | Profile-gated local development |
+| Production orchestration | Kubernetes + Helm | Identical containers, environment-specific values |
+| Testing | pytest | Unit, integration, and per-service test suites |
+| Linting / formatting | Ruff | Fast, unified lint + format across the monorepo |
+| Type checking | mypy (strict) | Enforced in CI on every push |
+| CI/CD | GitHub Actions | Lint, type-check, test, and image build on every push |
 
 ---
 
 ## How to Update This Document
 
-### When Adding a New Service
+When adding, moving, or removing a service:
 
-1. Add service details to **Core Services** section
-2. Update **Architectural Layers** if introducing new pattern
-3. Add data flow to **Data Flow** section
-4. Document new infrastructure if needed
-5. Update **Version History**
-6. Update `Last Updated` timestamp
+1. Update the relevant layer table above (service name, port, purpose,
+   stack).
+2. Update `docs/STRUCTURE.md` and `CLAUDE.md`'s tree in the same change —
+   all three describe the same layout and drift silently if only one is
+   touched.
+3. Update `ARCHITECTURE.html`'s diagram and component cards to match.
+4. Update the `Last Updated` date at the top of this file.
 
-### When Changing Infrastructure
-
-1. Update **Infrastructure & Data Layer** section
-2. Update deployment diagrams
-3. Document new scaling patterns
-4. Update **Deployment Patterns**
-5. Update **Version History**
-
-### When Adding New Features
-
-1. Add feature to relevant section
-2. Update **Data Flow** if changed
-3. Document new integration points
-4. Update **Future Architecture** roadmap
-5. Update version timeline
-
----
-
-**Maintained By:** Engineering Team
-**Last Updated:** July 5, 2026
-**Next Review:** August 5, 2026
+Don't add a "Future Architecture" / roadmap section here — track planned
+work in issues or a project board instead. A stale roadmap embedded in
+committed documentation is worse than no roadmap, since it reads as
+current state to anyone who doesn't check the git history.
