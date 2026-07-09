@@ -1,12 +1,17 @@
 _format_version: "3.0"
 _transform: true
 
-# Kong OSS running in DB-less/declarative mode (no Postgres dependency of
-# its own) for local Docker Compose development. Routes are keyed by a
-# distinct path prefix per backend service (rather than the ambiguous
-# shared "/api/v1" prefix used by services/control-plane/api-gateway, which
-# can't actually distinguish services by path alone) and stripped before
-# forwarding, so each upstream still receives its native paths.
+# Kong OSS is the platform's SOLE API Gateway -- for both external/inbound
+# traffic and internal service-to-service calls. There is no separate
+# custom FastAPI gateway. Every platform service that calls another
+# platform service does so through one of the routes below, not by
+# hitting the other service's Docker Compose hostname directly.
+#
+# Running in DB-less/declarative mode (no Postgres dependency of its own).
+# Routes are keyed by a distinct path prefix per backend service and
+# stripped before forwarding, so each upstream still receives its native
+# paths (e.g. a request to /agent-registry/health/live reaches
+# agent-registry as GET /health/live).
 
 services:
   - name: platform-api
@@ -55,4 +60,68 @@ services:
       - name: backstage-route
         paths:
           - /portal
+        strip_path: true
+
+  - name: memory-service
+    url: http://memory-service:8000
+    routes:
+      - name: memory-service-route
+        paths:
+          - /memory-service
+        strip_path: true
+
+  - name: artifact-service
+    url: http://artifact-service:8000
+    routes:
+      - name: artifact-service-route
+        paths:
+          - /artifact-service
+        strip_path: true
+
+  - name: agent-runtime
+    url: http://agent-runtime:8000
+    routes:
+      - name: agent-runtime-route
+        paths:
+          - /agent-runtime
+        strip_path: true
+
+  - name: workflow-engine
+    url: http://workflow-engine:8004
+    routes:
+      - name: workflow-engine-route
+        paths:
+          - /workflow-engine
+        strip_path: true
+
+  - name: temporal-ui
+    url: http://temporal-ui:8080
+    routes:
+      - name: temporal-ui-route
+        paths:
+          - /temporal-ui
+        strip_path: true
+
+  - name: langfuse
+    url: http://langfuse:3000
+    routes:
+      - name: langfuse-route
+        paths:
+          - /langfuse
+        strip_path: true
+
+  - name: research-agent
+    url: http://research-agent:8000
+    routes:
+      - name: research-agent-route
+        paths:
+          - /research-agent
+        strip_path: true
+
+  - name: google-adk-agent
+    url: http://google-adk-agent:8000
+    routes:
+      - name: google-adk-agent-route
+        paths:
+          - /google-adk-agent
         strip_path: true

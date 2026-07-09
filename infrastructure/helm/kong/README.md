@@ -5,9 +5,9 @@ Helm chart (`kong/kong` from `https://charts.konghq.com`) with this
 platform's values, running Kong in **DB-less/declarative** mode (no Kong-
 managed Postgres database).
 
-This is an **additional** gateway option alongside the existing custom
-`services/control-plane/api-gateway` FastAPI service — it does not replace it.
-Both route to the same set of backend services.
+Kong is the platform's **sole** API Gateway — there is no separate custom
+gateway service. Every route, external and internal service-to-service
+alike, goes through Kong.
 
 For local development, `docker-compose.yml` runs the same Kong OSS image
 (`kong:3.7`) in the same DB-less mode; see `infrastructure/docker/kong.yml`

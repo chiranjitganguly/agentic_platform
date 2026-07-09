@@ -105,7 +105,6 @@ Agent_Platform/
 │   │   ├── agent-registry/     # Agent discovery, registration, health
 │   │   ├── mcp-registry/       # MCP server/tool discovery, registration
 │   │   ├── mcp-gateway/        # Lightweight MCP routing gateway (Docker Compose / local dev)
-│   │   ├── api-gateway/        # Central routing/rate-limiting gateway
 │   │   └── litellm-service/    # LiteLLM proxy (provider-agnostic LLM access)
 │   ├── data-plane/             # Agent execution & routing
 │   │   ├── agent-runtime/      # Agent hosting service
@@ -121,12 +120,12 @@ Agent_Platform/
 │       └── echo-tools/           # Minimal example MCP server
 ├── infrastructure/              # Infrastructure as Code
 │   ├── kubernetes/               # Kubernetes manifests (WIP — see infrastructure/kubernetes/README.md)
-│   ├── helm/                     # Helm charts (WIP — root chart is a shell; see infrastructure/helm/mcp-gateway-kuadrant/ for the one complete chart)
+│   ├── helm/                     # Helm charts (WIP root chart; mcp-gateway-kuadrant/ and kong/ are complete)
 │   ├── terraform/                # Optional IaC
 │   ├── postgres/                 # DB init scripts (pgvector, per-service databases)
 │   ├── temporal/                 # Temporal dynamicconfig
 │   ├── observability/            # Prometheus/Grafana provisioning
-│   └── docker/                   # Reserved for shared Docker assets (currently empty)
+│   └── docker/                   # Kong OSS declarative config (infrastructure/docker/kong.yml)
 ├── sdk/
 │   ├── platform-sdk/            # Shared clients (Postgres, Redis, Kafka, MinIO, LiteLLM), middleware, config, logging
 │   └── agent-sdk/                # Helpers, base classes, decorators for agent builders
@@ -139,15 +138,36 @@ Agent_Platform/
 
 ### Category definitions
 
-- **control-plane/**: Discovery, registration, metadata, and edge-facing gateways — things that answer "what agents/tools exist and are they healthy" plus the ingress points (API Gateway, LiteLLM proxy, MCP Gateway) that route external traffic to them. Not things that execute agent logic.
+- **control-plane/**: Discovery, registration, metadata, and edge-facing gateways — things that answer "what agents/tools exist and are they healthy" plus the ingress points (Kong, LiteLLM proxy, MCP Gateway) that route traffic to them. Not things that execute agent logic.
 - **data-plane/**: Where agent execution actually happens (agent-runtime, workflow durability).
 - **platform/**: Cross-cutting platform capabilities agents/services depend on (memory, artifacts) that aren't discovery or routing.
+
+### Kong: the platform's sole API Gateway
+
+Kong OSS is the **only** API Gateway, for both external/inbound traffic and
+internal service-to-service calls — there is no separate custom FastAPI
+gateway. Every platform service that calls another platform service does so
+through a Kong route (e.g. `http://kong:8000/litellm`), not by hitting the
+target service's own Docker Compose hostname directly. This applies equally
+in local development and production:
+
+- **Docker Compose** — `kong` service, DB-less/declarative mode, config in
+  `infrastructure/docker/kong.yml`. Present from the `platform` profile
+  upward (not `core`), since services that route through it run under
+  `platform`/`observability` too.
+- **Kubernetes** — `infrastructure/helm/kong/`, wrapping the upstream Kong
+  OSS chart in the same DB-less mode. No Kong-managed database in either
+  environment.
+
+When adding a new backend service, add its route to **both**
+`infrastructure/docker/kong.yml` and `infrastructure/helm/kong/values.yaml`
+in the same change — they must stay in sync.
 
 ### MCP Gateway: two implementations, chosen by deployment target
 
 There are two separate MCP Gateway implementations, not a single service with a runtime flag:
 
-- **`services/control-plane/mcp-gateway/`** — a lightweight FastAPI service used for local development via Docker Compose. No Kubernetes/Envoy/Istio dependency.
+- **`services/control-plane/mcp-gateway/`** — a lightweight FastAPI service used for local development via Docker Compose. No Kubernetes/Envoy/Istio dependency. Reached through Kong, same as every other backend.
 - **[Kuadrant MCP Gateway](https://github.com/Kuadrant/mcp-gateway)** — the production implementation, deployed via Helm (`infrastructure/helm/mcp-gateway-kuadrant/`). Envoy-based, requires a Kubernetes cluster with Gateway API and Istio; not runnable in Docker Compose.
 
 `MCP_GATEWAY_MODE` in `.env` (`lite` or `kuadrant`) documents which one a given
@@ -165,6 +185,7 @@ compose up` vs `helm install`), not by branching in code.
 5. **Kafka for Durability Only**: Asynchronous events that must survive outages; JSON-RPC for request/response
 6. **Backstage as Control Plane**: Single pane of glass for agent discovery, workflow monitoring, MCP tool browsing, and observability dashboards
 7. **Repository Pattern**: Data access abstraction; enables swapping persistence layers without service changes
+8. **Kong as the sole API Gateway**: All traffic, external and internal, routes through Kong — no direct service-to-service Compose hostname calls, no separate custom gateway to keep in sync with it
 
 ---
 

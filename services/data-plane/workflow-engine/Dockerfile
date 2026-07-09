@@ -17,8 +17,11 @@ RUN uv sync --frozen
 
 COPY services/data-plane/workflow-engine/src/ ./src/
 
+# `python -m httpx <url>` was never a valid invocation -- httpx has no
+# __main__ module. Use `uv run` + an inline script, matching the compose
+# file's override for this service.
 HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=20s \
-    CMD python -m httpx http://localhost:8004/health/live || exit 1
+    CMD uv run python -c "import httpx; httpx.get('http://localhost:8004/health/live').raise_for_status()" || exit 1
 
 EXPOSE 8004
 

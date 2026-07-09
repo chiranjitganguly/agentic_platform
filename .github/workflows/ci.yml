@@ -209,16 +209,6 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Build and push api-gateway
-        uses: docker/build-push-action@v4
-        with:
-          context: .
-          file: ./services/control-plane/api-gateway/Dockerfile
-          push: true
-          tags: ghcr.io/${{ github.repository }}/api-gateway:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
       - name: Build and push litellm-service
         uses: docker/build-push-action@v4
         with:

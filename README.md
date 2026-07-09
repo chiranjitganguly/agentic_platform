@@ -26,7 +26,7 @@ Enterprise Agent Platform is a complete system for managing AI agents at scale w
 
 | Service | Purpose | Port | Status |
 |---------|---------|------|--------|
-| **API Gateway** | Central routing layer | 6000 | ✅ Complete |
+| **Kong (API Gateway)** | Sole gateway — external + internal traffic | 8000 | ✅ Complete |
 | **LiteLLM Service** | Provider-agnostic LLM access | 8001 | ✅ Complete |
 | **Platform API** | Core API infrastructure | 7000 | ✅ Complete |
 | **Agent Registry** | Agent discovery & management | 8003 | ✅ Complete |
@@ -116,21 +116,23 @@ docker compose ps
 # Check all services
 docker compose ps
 
-# Health checks (via API Gateway - single entry point)
-curl http://localhost:6000/health/ready
+# Health checks (via Kong -- the platform's sole API Gateway)
+curl http://localhost:8000/agent-registry/health/live
+curl http://localhost:8000/litellm/health/live
 
-# Or check individual services
+# Or check individual services directly (host-mapped ports, bypassing Kong)
 curl http://localhost:7000/health/live   # Platform API
 curl http://localhost:8003/health/live   # Agent Registry
 
-# View gateway documentation
-open http://localhost:6000/gateway/docs   # API Gateway Swagger UI
+# Kong Admin API (TLS)
+curl -sk https://localhost:8444/status
 ```
 
 ### 5. Access UIs
 
 ```
-Platform API:       http://localhost:8000/docs
+Kong Gateway:       http://localhost:8000
+Platform API:       http://localhost:7000/docs
 Agent Registry:     http://localhost:8003/docs
 Grafana:            http://localhost:3001 (admin/admin)
 Jaeger:             http://localhost:16686
@@ -150,6 +152,11 @@ MinIO:              http://localhost:9001
 ┌─────────────────────────────────────────────────────────────────┐
 │                         Client Applications                     │
 └────────────────┬────────────────────────────────────────────────┘
+                 │
+       ┌─────────▼─────────┐
+       │   Kong (Port 8000)   │  Sole API Gateway -- external AND
+       │   Sole API Gateway   │  internal service-to-service traffic
+       └─────────┬─────────┘
                  │
      ┌───────────┴───────────┐
      │                       │
@@ -202,31 +209,29 @@ MinIO:              http://localhost:9001
 
 ### Service Layers
 
-**Entry Point** (API Gateway - Port 6000)
-- Universal request routing
-- Rate limiting (1000 req/min per IP)
-- Upstream health checking
-- Metrics collection
-- OpenTelemetry integration
-- Central access control point
+**Entry Point** (Kong - Port 8000)
+- Sole API Gateway — external AND internal service-to-service traffic
+- Path-prefixed declarative routing to every backend
+- DB-less/declarative, no Kong-managed database
+- Admin API on 8444 (TLS) for inspection
 
 **API Layer** (Platform API - Port 7000)
-- FastAPI application (accessed via Gateway)
+- FastAPI application (accessed via Kong)
 - Health checks & metrics
 - JWT authentication ready
 - OpenTelemetry tracing
 - Structured logging
 
 **Discovery Layer** (Agent Registry - Port 8003)
-- Agent registration & discovery (accessed via Gateway)
+- Agent registration & discovery (accessed via Kong)
 - Full-text search
 - Versioning & health tracking
 - Ownership management
 - Tag-based organization
 
 **Gateway Layer**
-- LiteLLM Service (8001) - All LLM access (routed via API Gateway)
-- MCP Gateway (8002) - Tool routing (routed via API Gateway)
+- LiteLLM Service (8001) - All LLM access (routed via Kong)
+- MCP Gateway (8002) - Tool routing (routed via Kong)
 
 **Data Layer**
 - PostgreSQL - Primary database
@@ -242,100 +247,73 @@ MinIO:              http://localhost:9001
 
 ---
 
-## 🚪 API Gateway Service
+## 🚪 API Gateway (Kong)
 
 ### Overview
 
-Central routing and orchestration layer that acts as the single entry point for all platform requests. Routes requests to appropriate backend services based on path prefixes.
+Kong OSS is the platform's **sole** API Gateway — for both external/inbound
+traffic and internal service-to-service calls. There is no separate custom
+gateway; every backend service has a route declared in Kong's declarative
+config, and every service that calls another service does so through its
+Kong route rather than the target's own Compose hostname or Kubernetes
+Service DNS name directly.
 
-**Location:** `services/control-plane/api-gateway/`  
-**Port:** 6000 (PRIMARY ENTRY POINT)  
-**Type:** FastAPI application  
-**Language:** Python 3.11  
+**Config:** `infrastructure/docker/kong.yml` (local) / `infrastructure/helm/kong/values.yaml` (production)  
+**Proxy port:** 8000 (HTTP), 8443 (HTTPS)  
+**Admin API:** 8444 (TLS)  
+**Mode:** DB-less/declarative — no Kong-managed database  
 
 ### Routing
 
-All requests route through the gateway using path prefixes:
+All requests route through Kong using path prefixes, stripped before
+forwarding:
 
 ```
-http://localhost:6000/platform/*  →  Platform API (7000)
-http://localhost:6000/agents/*    →  Agent Registry (8003)
-http://localhost:6000/llm/*       →  LiteLLM Service (8001)
-http://localhost:6000/mcp/*       →  MCP Gateway (8002)
+http://localhost:8000/platform-api/*      →  Platform API (7000)
+http://localhost:8000/agent-registry/*    →  Agent Registry (8003)
+http://localhost:8000/mcp-registry/*      →  MCP Registry (8004)
+http://localhost:8000/litellm/*           →  LiteLLM Service (8001)
+http://localhost:8000/mcp-gateway/*       →  MCP Gateway (8002)
+http://localhost:8000/memory-service/*    →  Memory Service (8007)
+http://localhost:8000/artifact-service/*  →  Artifact Service (8008)
+http://localhost:8000/agent-runtime/*     →  Agent Runtime (8005)
+http://localhost:8000/workflow-engine/*   →  Workflow Engine (8006)
+http://localhost:8000/research-agent/*    →  research-agent (8011)
+http://localhost:8000/google-adk-agent/*  →  google-adk-agent (8010)
+http://localhost:8000/portal/*            →  Backstage (3000)
 ```
-
-### Gateway Endpoints
-
-```
-GET  /health/live              Liveness probe
-GET  /health/ready             Readiness (checks all upstreams)
-GET  /gateway/health/live      Gateway-specific liveness
-GET  /gateway/health/ready     Gateway-specific readiness
-GET  /gateway/routes           List configured routes
-GET  /metrics                  Prometheus metrics
-```
-
-### Features
-
-✅ **Universal Routing** — Accept requests at `/{path:path}` and route based on prefix  
-✅ **Rate Limiting** — 1000 requests per minute per IP  
-✅ **Health Checking** — Monitors all upstream services  
-✅ **Request Forwarding** — Preserves method, body, headers  
-✅ **X-Forwarded Headers** — Adds X-Forwarded-For, X-Forwarded-Proto, X-Forwarded-Host  
-✅ **Error Handling** — 502 Bad Gateway, 503 Unavailable, 504 Timeout  
-✅ **Metrics Collection** — Tracks requests, duration, errors by route  
-✅ **OpenTelemetry Integration** — Full distributed tracing to Jaeger  
 
 ### Example Usage
 
-**Register Agent (through gateway):**
+**Discover Agent (through Kong):**
 ```bash
-curl -X POST http://localhost:6000/agents/register \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "my-agent",
-    "description": "My agent",
-    "owner_id": "user-1",
-    "owner_name": "User",
-    "owner_email": "user@example.com",
-    "capabilities": ["chat"],
-    "tags": ["demo"]
-  }'
+curl http://localhost:8000/agent-registry/api/v1/discover/by-name/my-agent
 ```
 
-**Discover Agent (through gateway):**
+**Check a service's health (through Kong):**
 ```bash
-curl http://localhost:6000/agents/discover/by-name/my-agent
+curl http://localhost:8000/litellm/health/live
 ```
 
-**Check All Services Health:**
+**Kong Admin API status:**
 ```bash
-curl http://localhost:6000/health/ready
-# Response:
-# {
-#   "status": "healthy",
-#   "message": "All services ready",
-#   "checks": {
-#     "gateway": true,
-#     "platform-api": true,
-#     "agent-registry": true,
-#     "litellm": true,
-#     "mcp-gateway": true
-#   }
-# }
+curl -sk https://localhost:8444/status
 ```
 
 ### Configuration
 
-Via environment variables (docker-compose):
+Every inter-service `*_URL` environment variable across `docker-compose.yml`
+points at Kong, not the target service's own hostname, e.g.:
 
 ```
-PLATFORM_API_URL=http://platform-api:8000
-AGENT_REGISTRY_URL=http://agent-registry:8000
-LITELLM_SERVICE_URL=http://litellm-service:8001
-MCP_GATEWAY_URL=http://mcp-gateway:8000
-OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+LITELLM_SERVICE_URL=http://kong:8000/litellm
+MCP_GATEWAY_URL=http://kong:8000/mcp-gateway
+AGENT_REGISTRY_URL=http://kong:8000/agent-registry
 ```
+
+When adding a new backend service, add its route to both
+`infrastructure/docker/kong.yml` and `infrastructure/helm/kong/values.yaml`
+in the same change — they must stay in sync.
 
 ---
 
@@ -426,7 +404,7 @@ No retry on:
 
 **Chat Completion (through gateway):**
 ```bash
-curl -X POST http://localhost:6000/llm/v1/chat/completions \
+curl -X POST http://localhost:8000/litellm/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "gpt-4",
@@ -452,7 +430,7 @@ curl -X POST http://localhost:6000/llm/v1/chat/completions \
 
 **Embeddings:**
 ```bash
-curl -X POST http://localhost:6000/llm/v1/embeddings \
+curl -X POST http://localhost:8000/litellm/v1/embeddings \
   -H "Content-Type: application/json" \
   -d '{
     "model": "text-embedding-3-small",
@@ -462,12 +440,12 @@ curl -X POST http://localhost:6000/llm/v1/embeddings \
 
 **List Models:**
 ```bash
-curl http://localhost:6000/llm/v1/models
+curl http://localhost:8000/litellm/v1/models
 ```
 
 **Provider Info:**
 ```bash
-curl http://localhost:6000/llm/v1/providers
+curl http://localhost:8000/litellm/v1/providers
 ```
 
 ### Configuration
@@ -512,9 +490,9 @@ LITELLM_LOG_TOKENS=true
 ### Request Flow
 
 ```
-Client (localhost:6000)
-  → POST /llm/v1/chat/completions
-  → API Gateway routes to litellm-service
+Client (localhost:8000)
+  → POST /litellm/v1/chat/completions
+  → Kong routes to litellm-service
   → LiteLLM Service (8001)
     ├─ Select provider (priority-based)
     ├─ Retry with exponential backoff
@@ -1062,11 +1040,11 @@ docker compose --profile gateways up -d
 
 | Service | Port | URL | Notes |
 |---------|------|-----|-------|
-| **API Gateway** | **6000** | **http://localhost:6000** | **MAIN ENTRY POINT** |
+| **Kong (API Gateway)** | **8000** | **http://localhost:8000** | **MAIN ENTRY POINT — sole gateway, external + internal** |
 | **LiteLLM Service** | **8001** | **http://localhost:8001/docs** | **LLM Provider Abstraction** |
-| Platform API | 7000 | http://localhost:7000/docs | Via Gateway: /platform/* |
-| Agent Registry | 8003 | http://localhost:8003/docs | Via Gateway: /agents/* |
-| MCP Gateway | 8002 | — | Via Gateway: /mcp/* |
+| Platform API | 7000 | http://localhost:7000/docs | Via Kong: /platform-api/* |
+| Agent Registry | 8003 | http://localhost:8003/docs | Via Kong: /agent-registry/* |
+| MCP Gateway | 8002 | — | Via Kong: /mcp-gateway/* |
 | PostgreSQL | 5432 | psql -h localhost -U agent_user | — |
 | Redis | 6379 | redis-cli -a dev-password | — |
 | MinIO | 9000-9001 | http://localhost:9001 | — |

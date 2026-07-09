@@ -64,11 +64,12 @@ scrape_configs:
       - targets: ["research-agent:8000"]
     metrics_path: /metrics
 
-  # API Gateway
-  - job_name: api-gateway
-    static_configs:
-      - targets: ["api-gateway:6000"]
-    metrics_path: /metrics
+  # Kong (the platform's sole API Gateway) is not scraped here yet --
+  # doing so requires enabling Kong's own "prometheus" plugin
+  # (https://docs.konghq.com/hub/kong-inc/prometheus/) so it exposes a
+  # real Prometheus exposition-format /metrics endpoint; its Admin API's
+  # /status endpoint returns JSON, not something Prometheus can parse.
+  # Not enabled in infrastructure/docker/kong.yml today -- follow-up.
 
   # Platform API
   - job_name: platform-api

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Install Kong OSS (DB-less/declarative mode) into an existing Kubernetes
-# cluster, as the platform's production API Gateway.
+# cluster, as the platform's sole production API Gateway -- external
+# traffic AND internal service-to-service calls alike. There is no
+# separate custom gateway service.
 #
-# This is a separate, additional gateway option alongside the existing
-# custom api-gateway service (services/control-plane/api-gateway) -- it does
-# not replace it. For local development, docker-compose.yml runs the same
-# Kong OSS image in the same DB-less mode; see infrastructure/docker/kong.yml
-# for the equivalent declarative config with Compose hostnames instead of
+# For local development, docker-compose.yml runs the same Kong OSS image
+# in the same DB-less mode; see infrastructure/docker/kong.yml for the
+# equivalent declarative config with Compose hostnames instead of
 # in-cluster Service DNS names.
 
 set -euo pipefail

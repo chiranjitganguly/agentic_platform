@@ -3,7 +3,7 @@
 from typing import Any, Dict
 from datetime import timedelta
 from temporalio.client import Client
-from temporalio.exceptions import WorkflowNotFoundError
+from temporalio.service import RPCError, RPCStatusCode
 
 from platform_sdk import get_logger
 from src.models import ApprovalResponse
@@ -169,9 +169,16 @@ class WorkflowClient:
             logger.info(f"Workflow {workflow_id} completed with result: {result}")
             return {"workflow_id": workflow_id, "result": result, "found": True}
 
-        except WorkflowNotFoundError:
-            logger.error(f"Workflow not found: {workflow_id}")
-            return {"workflow_id": workflow_id, "found": False, "error": "Workflow not found"}
+        except RPCError as e:
+            # temporalio has no distinct WorkflowNotFoundError; a missing
+            # workflow surfaces as an RPCError with NOT_FOUND status
+            # (confirmed by reproduction against the installed SDK
+            # version's temporalio.service module).
+            if e.status == RPCStatusCode.NOT_FOUND:
+                logger.error(f"Workflow not found: {workflow_id}")
+                return {"workflow_id": workflow_id, "found": False, "error": "Workflow not found"}
+            logger.error(f"Failed to get workflow result: {str(e)}")
+            return {"workflow_id": workflow_id, "found": False, "error": str(e)}
 
         except Exception as e:
             logger.error(f"Failed to get workflow result: {str(e)}")
@@ -203,9 +210,12 @@ class WorkflowClient:
             logger.info(f"Workflow {workflow_id} status: {status['status']}")
             return status
 
-        except WorkflowNotFoundError:
-            logger.error(f"Workflow not found: {workflow_id}")
-            return {"workflow_id": workflow_id, "found": False, "error": "Workflow not found"}
+        except RPCError as e:
+            if e.status == RPCStatusCode.NOT_FOUND:
+                logger.error(f"Workflow not found: {workflow_id}")
+                return {"workflow_id": workflow_id, "found": False, "error": "Workflow not found"}
+            logger.error(f"Failed to get workflow status: {str(e)}")
+            return {"workflow_id": workflow_id, "error": str(e)}
 
         except Exception as e:
             logger.error(f"Failed to get workflow status: {str(e)}")

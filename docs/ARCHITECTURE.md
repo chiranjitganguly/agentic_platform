@@ -3,7 +3,7 @@
 Comprehensive documentation of the system design, components, interactions,
 and deployment patterns for the Agent Platform.
 
-**Last Updated:** July 8, 2026
+**Last Updated:** July 9, 2026
 **Status:** Core platform, control-plane gateways, and observability stack
 implemented and running end-to-end in Docker Compose. Kubernetes/Helm is
 partial — see [Deployment Targets](#deployment-targets).
@@ -50,19 +50,31 @@ were added:
 - **Platform layer** — cross-cutting capabilities (memory, artifacts)
 - **Shared infrastructure** — the stateful floor all three layers depend on
 
+All traffic — external callers and internal service-to-service calls alike
+— routes through Kong, the platform's sole API Gateway. No service calls
+another service's Compose hostname/Kubernetes Service DNS name directly.
+
 ```
                           ┌─────────────────────────┐
                           │   Client / Agent Caller   │
                           └────────────┬─────────────┘
                                        │
-┌──────────────────────────────────────────────────────────────────────────┐
+                          ┌────────────▼─────────────┐
+                          │   Kong OSS  (sole gateway) │
+                          │         :8000              │
+                          └────────────┬─────────────┘
+                                       │  every route below,
+                                       │  external AND internal traffic
+        ┌──────────────────────────────┼──────────────────────────────┐
+        │                              │                              │
+┌───────▼──────────────────────────────▼──────────────────────────────▼───┐
 │ CONTROL PLANE — discovery + ingress                                      │
 │                                                                          │
-│  API Gateway   Kong OSS      Agent Registry   MCP Registry               │
-│  :6000         :8000         :8003            :8004                     │
+│  Agent Registry   MCP Registry   MCP Gateway   LiteLLM Service           │
+│  :8003            :8004          :8002         :8001                    │
 │                                                                          │
-│  MCP Gateway   Backstage     LiteLLM Service                            │
-│  :8002         :3000         :8001                                      │
+│  Backstage                                                              │
+│  :3000                                                                  │
 └──────────────────────────────────────────────────────────────────────────┘
                                        │
 ┌──────────────────────────────────────────────────────────────────────────┐
@@ -105,19 +117,37 @@ were added:
 ## Control Plane
 
 Everything that answers *"what exists, is it healthy, and how do I reach
-it"* — plus the edge-facing gateways that route external traffic in.
-Grouped together because they're both about ingress and discovery, not
-agent execution. All services live under `services/control-plane/`.
+it"* — plus Kong, the sole edge-facing gateway that routes both external
+and internal traffic in. Grouped together because they're both about
+ingress and discovery, not agent execution. All services live under
+`services/control-plane/`.
 
 | Service | Port | Purpose | Stack |
 |---|---|---|---|
-| **API Gateway** | `:6000` | Single entry point for platform traffic. Path-prefixed routing to every backend service, rate limiting, request forwarding, upstream health aggregation. | FastAPI, httpx |
-| **Kong OSS** | `:8000` | Additional gateway option running DB-less/declarative — same routes as the custom gateway, no Kong-managed database. Alongside the custom gateway, not a replacement. | Kong 3.7, declarative config |
+| **Kong OSS** | `:8000` | The platform's sole API Gateway. Every route, external and internal, goes through it — there is no separate custom gateway. DB-less/declarative, no Kong-managed database. | Kong 3.7, declarative config |
 | **Agent Registry** | `:8003` | Registration, versioning, health tracking, and search for every agent in the platform. Owns the catalog; never executes agents. | FastAPI, SQLAlchemy, PostgreSQL |
 | **MCP Registry** | `:8004` | Registration and search for MCP servers and their tools. The catalog counterpart to the MCP Gateway's runtime path. | FastAPI, SQLAlchemy, PostgreSQL |
 | **MCP Gateway** | `:8002` | Runtime tool-invocation path. Discovers tool schemas live from registered MCP servers, exposes a namespaced catalog, routes calls — agents never talk to MCP servers directly. Local/Docker Compose only; see below. | FastAPI, `mcp` SDK |
 | **LiteLLM Service** | `:8001` | The platform's only sanctioned path to LLM providers. Routing, automatic fallback, retries, cost tracking. No service imports a provider SDK directly. | LiteLLM, FastAPI |
 | **Backstage** | `:3000` | Developer portal — single pane of glass with custom plugins for the Agent Registry, MCP Registry, Temporal, Langfuse, and LiteLLM, plus TechDocs. | Backstage, TypeScript, Postgres-backed |
+
+### Kong is the sole API Gateway — except Backstage
+
+There is no separate custom FastAPI gateway. Every service that calls
+another platform service — external callers included — goes through a
+Kong route (e.g. `http://kong:8000/litellm`), not the target's own Compose
+hostname or Kubernetes Service DNS name directly. Kong runs DB-less in
+both Docker Compose (`infrastructure/docker/kong.yml`) and the production
+Helm chart (`infrastructure/helm/kong/`) — no Kong-managed database to
+operate in either environment. When adding a new backend service, add its
+route to both Kong config files in the same change.
+
+**Backstage is the one exception.** As a developer portal meant to be
+reached directly by external users, it keeps its own dedicated host port
+(3000) as the primary access path, and its backend's own outbound calls
+(to agent-registry, mcp-registry, litellm-service, temporal-ui, langfuse)
+go direct by Compose hostname rather than through Kong. Kong still carries
+an optional `/portal` route to Backstage, but it isn't the canonical path.
 
 ### Two MCP Gateway implementations
 
@@ -135,15 +165,6 @@ target rather than a runtime flag:
 `.env`'s `MCP_GATEWAY_MODE` (`lite` | `kuadrant`) documents which one a
 given environment targets — no application code reads it. Docker Compose
 always deploys the lite gateway; Helm/production always deploys Kuadrant.
-
-### Why API Gateway *and* Kong
-
-The custom gateway is transparent and easy to extend in Python; Kong OSS
-brings a mature plugin ecosystem for production concerns (auth, rate
-limiting, observability plugins) without rewriting routing logic twice.
-Kong runs DB-less in both Docker Compose (`infrastructure/docker/kong.yml`)
-and the production Helm chart (`infrastructure/helm/kong/`), so there's no
-separate Kong-managed database to operate.
 
 ---
 
@@ -237,24 +258,26 @@ New agents get LLM tracing for free without touching agent code.
 The path a request takes from an external caller through to a tool
 result, and why each hop exists.
 
-1. **Caller → API Gateway `:6000`** — request lands at the single entry
-   point. Rate limiting and correlation-ID assignment happen here, before
-   anything else sees the request.
-2. **Gateway → Agent Runtime** — path-prefix routing forwards to the
-   agent's hosting process. The gateway never knows what the agent does
+1. **Caller → Kong `:8000`** — request lands at the platform's sole
+   entry point, external or internal. Kong routes by path prefix (e.g.
+   `/agent-runtime`, `/litellm`) to the matching backend.
+2. **Kong → Agent Runtime** — path-prefix routing forwards to the
+   agent's hosting process. Kong never knows what the agent does
    internally — just where to send the bytes.
-3. **Agent reasons, needs a tool → MCP Gateway `:8002`** — the agent
-   never calls an MCP server directly. It asks the gateway's namespaced
-   catalog for a `{server_id}.{tool_name}`, and the gateway resolves
-   which server owns it.
+3. **Agent reasons, needs a tool → Kong → MCP Gateway `:8002`** — the
+   agent never calls an MCP server directly, and never calls MCP Gateway
+   by its own hostname either — the request goes through Kong
+   (`http://kong:8000/mcp-gateway`). MCP Gateway's namespaced catalog
+   resolves a `{server_id}.{tool_name}` to the owning server.
 4. **MCP Gateway → MCP server** — a fresh streamable-HTTP session opens
    to the backing server, authenticates with that server's own
    credentials, invokes the tool, and translates any failure into one of
    the gateway's typed error codes.
-5. **Agent needs a model call → LiteLLM Service `:8001`** — the only
-   path to any LLM provider. LiteLLM applies fallback/retry policy,
-   records cost, and forwards the trace to Langfuse — all invisible to
-   the agent's own code.
+5. **Agent needs a model call → Kong → LiteLLM Service `:8001`** — the
+   only path to any LLM provider, reached via Kong
+   (`http://kong:8000/litellm`), never `litellm-service`'s own hostname.
+   LiteLLM applies fallback/retry policy, records cost, and forwards the
+   trace to Langfuse — all invisible to the agent's own code.
 
 ---
 
@@ -292,7 +315,7 @@ architecture does not.
 | Environment | Orchestrator | Notes |
 |---|---|---|
 | Local development | Docker Compose | Profiles: `core` → `platform` → `observability` → `gateways`, each additive |
-| Production | Kubernetes | Helm charts per component; MCP Gateway swaps to Kuadrant, API Gateway can add Kong |
+| Production | Kubernetes | Helm charts per component; MCP Gateway swaps to Kuadrant, Kong stays the sole API Gateway in both environments |
 | Container runtime | OrbStack / Docker Desktop | OrbStack recommended for lower memory footprint on Mac |
 | GitOps | Argo CD (planned) | Declarative deployment from the same Helm charts — not yet implemented |
 
@@ -381,6 +404,11 @@ by default.
   UI, the platform extends an established developer-portal framework
   with custom plugins, so agent/tool discovery and monitoring live where
   developers already look.
+- **Kong as the sole API Gateway, including internally** — every
+  service-to-service call routes through Kong, not a peer's Compose
+  hostname or Kubernetes Service DNS name. One gateway to configure,
+  observe, and secure, instead of policy split across a custom gateway
+  and an edge proxy.
 
 ---
 
@@ -406,7 +434,7 @@ by default.
 | LLM observability | Langfuse | Prompt traces, cost, evaluation — wired at LiteLLM |
 | Logging | structlog | Structured JSON logs, correlation-ID propagation |
 | Developer portal | Backstage | Discovery, catalog browsing, monitoring dashboards |
-| API gateway | Custom FastAPI + Kong OSS | Two ingress options, same backend routes |
+| API gateway | Kong OSS | Sole gateway for all traffic, external and internal, in both environments |
 | Local orchestration | Docker Compose | Profile-gated local development |
 | Production orchestration | Kubernetes + Helm | Identical containers, environment-specific values |
 | Testing | pytest | Unit, integration, and per-service test suites |

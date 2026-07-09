@@ -52,7 +52,8 @@ actually talks to MCP servers at request time.
 ## API
 
 All routes are mounted under `/api/v1` (matching Agent Registry's
-convention, which the API Gateway's routing config assumes).
+convention). Reached externally and internally via Kong at
+`http://kong:8000/mcp-registry/api/v1/...`.
 
 ### Register
 
@@ -152,13 +153,3 @@ session dependency extracted a session from an async generator via
 but corrupted SQLAlchemy's session state on a subsequent request against
 the same running app, raising `IllegalStateChangeError`.
 
-## Known Limitations
-
-- **Docker build context**: `pyproject.toml` declares `platform-sdk` as a
-  relative `file://` path dependency, but `docker-compose.yml`'s build
-  context for this service is scoped to its own directory, so the SDK is
-  unreachable during `docker build`. This is a platform-wide issue
-  affecting every service with a `platform-sdk` dependency (api-gateway,
-  litellm-service, mcp-gateway), not just this one; fixing it requires
-  changing build contexts to the repo root across `docker-compose.yml`.
-  See the comment in `Dockerfile`.

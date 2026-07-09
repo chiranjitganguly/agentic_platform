@@ -3,6 +3,11 @@
 # docker-compose.yml, so this platform never runs Kong against its own
 # Postgres database for either environment.
 #
+# Kong is the platform's SOLE API Gateway in production, same as in local
+# Docker Compose -- there is no separate custom FastAPI gateway. Every
+# inter-service call, not just external/inbound traffic, routes through
+# Kong; see the route list below.
+#
 # Edit `env.publicHost` / the Ingress hostname below before installing to
 # production; the defaults here are placeholders.
 
@@ -106,6 +111,70 @@ dblessConfig:
           - name: backstage-route
             paths:
               - /portal
+            strip_path: true
+
+      - name: memory-service
+        url: http://memory-service.agent-platform.svc.cluster.local:8000
+        routes:
+          - name: memory-service-route
+            paths:
+              - /memory-service
+            strip_path: true
+
+      - name: artifact-service
+        url: http://artifact-service.agent-platform.svc.cluster.local:8000
+        routes:
+          - name: artifact-service-route
+            paths:
+              - /artifact-service
+            strip_path: true
+
+      - name: agent-runtime
+        url: http://agent-runtime.agent-platform.svc.cluster.local:8000
+        routes:
+          - name: agent-runtime-route
+            paths:
+              - /agent-runtime
+            strip_path: true
+
+      - name: workflow-engine
+        url: http://workflow-engine.agent-platform.svc.cluster.local:8004
+        routes:
+          - name: workflow-engine-route
+            paths:
+              - /workflow-engine
+            strip_path: true
+
+      - name: temporal-ui
+        url: http://temporal-ui.agent-platform.svc.cluster.local:8080
+        routes:
+          - name: temporal-ui-route
+            paths:
+              - /temporal-ui
+            strip_path: true
+
+      - name: langfuse
+        url: http://langfuse.agent-platform.svc.cluster.local:3000
+        routes:
+          - name: langfuse-route
+            paths:
+              - /langfuse
+            strip_path: true
+
+      - name: research-agent
+        url: http://research-agent.agent-platform.svc.cluster.local:8000
+        routes:
+          - name: research-agent-route
+            paths:
+              - /research-agent
+            strip_path: true
+
+      - name: google-adk-agent
+        url: http://google-adk-agent.agent-platform.svc.cluster.local:8000
+        routes:
+          - name: google-adk-agent-route
+            paths:
+              - /google-adk-agent
             strip_path: true
 
 resources:

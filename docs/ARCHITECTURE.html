@@ -609,120 +609,117 @@
           <rect x="420" y="10" width="240" height="34" class="box" stroke="var(--accent)" stroke-width="1.4"></rect>
           <text x="540" y="31" text-anchor="middle" class="box-name">Client / Agent Caller</text>
 
+          <!-- Kong: sole gateway for ALL traffic, external and internal -->
+          <rect x="360" y="66" width="360" height="40" class="box" stroke="var(--accent)" stroke-width="1.6"></rect>
+          <text x="540" y="87" text-anchor="middle" class="box-name">Kong OSS — sole API Gateway</text>
+          <text x="540" y="101" text-anchor="middle" class="box-port">:8000 · external + all internal service-to-service traffic</text>
+
           <!-- Control plane lane -->
-          <rect x="30" y="70" width="1020" height="150" class="lane"></rect>
-          <text x="46" y="90" class="lyr-label">Control Plane — discovery + ingress</text>
+          <rect x="30" y="128" width="1020" height="110" class="lane"></rect>
+          <text x="46" y="148" class="lyr-label">Control Plane — discovery + ingress</text>
 
-          <rect x="46" y="102" width="150" height="46" class="box" stroke="var(--accent)"></rect>
-          <text x="121" y="122" text-anchor="middle" class="box-name">API Gateway</text>
-          <text x="121" y="138" text-anchor="middle" class="box-port">:6000</text>
+          <rect x="46" y="160" width="176" height="60" class="box"></rect>
+          <text x="134" y="184" text-anchor="middle" class="box-name">Agent Registry</text>
+          <text x="134" y="201" text-anchor="middle" class="box-port">:8003</text>
 
-          <rect x="212" y="102" width="150" height="46" class="box" stroke="var(--accent)"></rect>
-          <text x="287" y="122" text-anchor="middle" class="box-name">Kong OSS</text>
-          <text x="287" y="138" text-anchor="middle" class="box-port">:8000 (alt gateway)</text>
+          <rect x="244" y="160" width="176" height="60" class="box"></rect>
+          <text x="332" y="184" text-anchor="middle" class="box-name">MCP Registry</text>
+          <text x="332" y="201" text-anchor="middle" class="box-port">:8004</text>
 
-          <rect x="378" y="102" width="150" height="46" class="box"></rect>
-          <text x="453" y="122" text-anchor="middle" class="box-name">Agent Registry</text>
-          <text x="453" y="138" text-anchor="middle" class="box-port">:8003</text>
+          <rect x="442" y="160" width="176" height="60" class="box"></rect>
+          <text x="530" y="184" text-anchor="middle" class="box-name">MCP Gateway</text>
+          <text x="530" y="201" text-anchor="middle" class="box-port">:8002</text>
 
-          <rect x="544" y="102" width="150" height="46" class="box"></rect>
-          <text x="619" y="122" text-anchor="middle" class="box-name">MCP Registry</text>
-          <text x="619" y="138" text-anchor="middle" class="box-port">:8004</text>
+          <rect x="640" y="160" width="176" height="60" class="box"></rect>
+          <text x="728" y="184" text-anchor="middle" class="box-name">LiteLLM Service</text>
+          <text x="728" y="201" text-anchor="middle" class="box-port">:8001</text>
 
-          <rect x="710" y="102" width="150" height="46" class="box"></rect>
-          <text x="785" y="122" text-anchor="middle" class="box-name">MCP Gateway</text>
-          <text x="785" y="138" text-anchor="middle" class="box-port">:8002</text>
-
-          <rect x="876" y="102" width="150" height="46" class="box"></rect>
-          <text x="951" y="122" text-anchor="middle" class="box-name">Backstage</text>
-          <text x="951" y="138" text-anchor="middle" class="box-port">:3000</text>
-
-          <rect x="46" y="164" width="150" height="46" class="box"></rect>
-          <text x="121" y="184" text-anchor="middle" class="box-name">LiteLLM Service</text>
-          <text x="121" y="200" text-anchor="middle" class="box-port">:8001</text>
+          <rect x="838" y="160" width="176" height="60" class="box"></rect>
+          <text x="926" y="184" text-anchor="middle" class="box-name">Backstage</text>
+          <text x="926" y="201" text-anchor="middle" class="box-port">:3000</text>
 
           <!-- data plane lane -->
-          <rect x="30" y="238" width="1020" height="110" class="lane"></rect>
-          <text x="46" y="258" class="lyr-label">Data Plane — execution</text>
+          <rect x="30" y="254" width="1020" height="110" class="lane"></rect>
+          <text x="46" y="274" class="lyr-label">Data Plane — execution</text>
 
-          <rect x="46" y="270" width="200" height="60" class="box" stroke="var(--teal)"></rect>
-          <text x="146" y="294" text-anchor="middle" class="box-name">Agent Runtime</text>
-          <text x="146" y="311" text-anchor="middle" class="box-port">:8005</text>
+          <rect x="46" y="286" width="200" height="60" class="box" stroke="var(--teal)"></rect>
+          <text x="146" y="310" text-anchor="middle" class="box-name">Agent Runtime</text>
+          <text x="146" y="327" text-anchor="middle" class="box-port">:8005</text>
 
-          <rect x="278" y="270" width="200" height="60" class="box" stroke="var(--teal)"></rect>
-          <text x="378" y="294" text-anchor="middle" class="box-name">Workflow Engine</text>
-          <text x="378" y="311" text-anchor="middle" class="box-port">:8006 · Temporal client</text>
+          <rect x="278" y="286" width="200" height="60" class="box" stroke="var(--teal)"></rect>
+          <text x="378" y="310" text-anchor="middle" class="box-name">Workflow Engine</text>
+          <text x="378" y="327" text-anchor="middle" class="box-port">:8006 · Temporal client</text>
 
-          <rect x="530" y="270" width="230" height="60" class="box" stroke="var(--teal)" stroke-dasharray="4 3"></rect>
-          <text x="645" y="294" text-anchor="middle" class="box-name">Sample Agents</text>
-          <text x="645" y="311" text-anchor="middle" class="box-port">LangGraph :8011 · ADK :8010</text>
+          <rect x="530" y="286" width="230" height="60" class="box" stroke="var(--teal)" stroke-dasharray="4 3"></rect>
+          <text x="645" y="310" text-anchor="middle" class="box-name">Sample Agents</text>
+          <text x="645" y="327" text-anchor="middle" class="box-port">LangGraph :8011 · ADK :8010</text>
 
-          <rect x="792" y="270" width="234" height="60" class="box" stroke="var(--teal)" stroke-dasharray="4 3"></rect>
-          <text x="909" y="294" text-anchor="middle" class="box-name">Sample MCP Server</text>
-          <text x="909" y="311" text-anchor="middle" class="box-port">echo-tools</text>
+          <rect x="792" y="286" width="234" height="60" class="box" stroke="var(--teal)" stroke-dasharray="4 3"></rect>
+          <text x="909" y="310" text-anchor="middle" class="box-name">Sample MCP Server</text>
+          <text x="909" y="327" text-anchor="middle" class="box-port">echo-tools</text>
 
           <!-- platform lane -->
-          <rect x="30" y="366" width="1020" height="110" class="lane"></rect>
-          <text x="46" y="386" class="lyr-label">Platform — cross-cutting capabilities</text>
+          <rect x="30" y="382" width="1020" height="110" class="lane"></rect>
+          <text x="46" y="402" class="lyr-label">Platform — cross-cutting capabilities</text>
 
-          <rect x="46" y="398" width="200" height="60" class="box"></rect>
-          <text x="146" y="422" text-anchor="middle" class="box-name">Platform API</text>
-          <text x="146" y="439" text-anchor="middle" class="box-port">:7000</text>
+          <rect x="46" y="414" width="200" height="60" class="box"></rect>
+          <text x="146" y="438" text-anchor="middle" class="box-name">Platform API</text>
+          <text x="146" y="455" text-anchor="middle" class="box-port">:7000</text>
 
-          <rect x="278" y="398" width="200" height="60" class="box"></rect>
-          <text x="378" y="422" text-anchor="middle" class="box-name">Memory Service</text>
-          <text x="378" y="439" text-anchor="middle" class="box-port">:8007</text>
+          <rect x="278" y="414" width="200" height="60" class="box"></rect>
+          <text x="378" y="438" text-anchor="middle" class="box-name">Memory Service</text>
+          <text x="378" y="455" text-anchor="middle" class="box-port">:8007</text>
 
-          <rect x="510" y="398" width="200" height="60" class="box"></rect>
-          <text x="610" y="422" text-anchor="middle" class="box-name">Artifact Service</text>
-          <text x="610" y="439" text-anchor="middle" class="box-port">:8008</text>
+          <rect x="510" y="414" width="200" height="60" class="box"></rect>
+          <text x="610" y="438" text-anchor="middle" class="box-name">Artifact Service</text>
+          <text x="610" y="455" text-anchor="middle" class="box-port">:8008</text>
 
           <!-- infra lane -->
-          <rect x="30" y="494" width="1020" height="120" class="lane"></rect>
-          <text x="46" y="514" class="lyr-label">Shared Infrastructure</text>
+          <rect x="30" y="510" width="1020" height="120" class="lane"></rect>
+          <text x="46" y="530" class="lyr-label">Shared Infrastructure</text>
 
-          <rect x="46" y="526" width="130" height="70" class="box"></rect>
-          <text x="111" y="550" text-anchor="middle" class="box-name">PostgreSQL</text>
-          <text x="111" y="566" text-anchor="middle" class="box-port">+ pgvector</text>
-          <text x="111" y="580" text-anchor="middle" class="box-port">:5432</text>
+          <rect x="46" y="542" width="130" height="70" class="box"></rect>
+          <text x="111" y="566" text-anchor="middle" class="box-name">PostgreSQL</text>
+          <text x="111" y="582" text-anchor="middle" class="box-port">+ pgvector</text>
+          <text x="111" y="596" text-anchor="middle" class="box-port">:5432</text>
 
-          <rect x="196" y="526" width="130" height="70" class="box"></rect>
-          <text x="261" y="550" text-anchor="middle" class="box-name">Redis</text>
-          <text x="261" y="566" text-anchor="middle" class="box-port">cache + STM</text>
-          <text x="261" y="580" text-anchor="middle" class="box-port">:6379</text>
+          <rect x="196" y="542" width="130" height="70" class="box"></rect>
+          <text x="261" y="566" text-anchor="middle" class="box-name">Redis</text>
+          <text x="261" y="582" text-anchor="middle" class="box-port">cache + STM</text>
+          <text x="261" y="596" text-anchor="middle" class="box-port">:6379</text>
 
-          <rect x="346" y="526" width="130" height="70" class="box"></rect>
-          <text x="411" y="550" text-anchor="middle" class="box-name">MinIO</text>
-          <text x="411" y="566" text-anchor="middle" class="box-port">S3-compatible</text>
-          <text x="411" y="580" text-anchor="middle" class="box-port">:9000</text>
+          <rect x="346" y="542" width="130" height="70" class="box"></rect>
+          <text x="411" y="566" text-anchor="middle" class="box-name">MinIO</text>
+          <text x="411" y="582" text-anchor="middle" class="box-port">S3-compatible</text>
+          <text x="411" y="596" text-anchor="middle" class="box-port">:9000</text>
 
-          <rect x="496" y="526" width="130" height="70" class="box"></rect>
-          <text x="561" y="550" text-anchor="middle" class="box-name">Kafka</text>
-          <text x="561" y="566" text-anchor="middle" class="box-port">KRaft mode</text>
-          <text x="561" y="580" text-anchor="middle" class="box-port">:9092</text>
+          <rect x="496" y="542" width="130" height="70" class="box"></rect>
+          <text x="561" y="566" text-anchor="middle" class="box-name">Kafka</text>
+          <text x="561" y="582" text-anchor="middle" class="box-port">KRaft mode</text>
+          <text x="561" y="596" text-anchor="middle" class="box-port">:9092</text>
 
-          <rect x="646" y="526" width="130" height="70" class="box"></rect>
-          <text x="711" y="550" text-anchor="middle" class="box-name">Temporal</text>
-          <text x="711" y="566" text-anchor="middle" class="box-port">workflow engine</text>
-          <text x="711" y="580" text-anchor="middle" class="box-port">:7233</text>
+          <rect x="646" y="542" width="130" height="70" class="box"></rect>
+          <text x="711" y="566" text-anchor="middle" class="box-name">Temporal</text>
+          <text x="711" y="582" text-anchor="middle" class="box-port">workflow engine</text>
+          <text x="711" y="596" text-anchor="middle" class="box-port">:7233</text>
 
-          <rect x="796" y="526" width="130" height="70" class="box"></rect>
-          <text x="861" y="550" text-anchor="middle" class="box-name">Vault</text>
-          <text x="861" y="566" text-anchor="middle" class="box-port">secrets</text>
-          <text x="861" y="580" text-anchor="middle" class="box-port">:8200</text>
+          <rect x="796" y="542" width="130" height="70" class="box"></rect>
+          <text x="861" y="566" text-anchor="middle" class="box-name">Vault</text>
+          <text x="861" y="582" text-anchor="middle" class="box-port">secrets</text>
+          <text x="861" y="596" text-anchor="middle" class="box-port">:8200</text>
 
-          <rect x="946" y="526" width="104" height="70" class="box"></rect>
-          <text x="998" y="550" text-anchor="middle" class="box-name">Observability</text>
-          <text x="998" y="566" text-anchor="middle" class="box-port">OTel · Jaeger</text>
-          <text x="998" y="580" text-anchor="middle" class="box-port">Prom · Grafana</text>
+          <rect x="946" y="542" width="104" height="70" class="box"></rect>
+          <text x="998" y="566" text-anchor="middle" class="box-name">Observability</text>
+          <text x="998" y="582" text-anchor="middle" class="box-port">OTel · Jaeger</text>
+          <text x="998" y="596" text-anchor="middle" class="box-port">Prom · Grafana</text>
 
           <!-- connectors -->
-          <path class="conn" d="M540,44 L540,68"></path>
-          <path class="conn" d="M121,148 L121,162"></path>
-          <path class="conn" d="M453,148 L453,236 L146,236 L146,268"></path>
-          <path class="conn" d="M785,148 L785,236 L909,236 L909,268"></path>
-          <path class="conn" d="M378,330 L378,364 L378,396"></path>
-          <path class="conn" d="M146,596 L146,614"></path>
+          <path class="conn" d="M540,44 L540,64"></path>
+          <path class="conn" d="M540,106 L540,126"></path>
+          <path class="conn" d="M134,220 L134,236 L146,236 L146,284"></path>
+          <path class="conn" d="M530,220 L530,236 L909,236 L909,284"></path>
+          <path class="conn" d="M378,346 L378,380 L378,412"></path>
+          <path class="conn" d="M146,612 L146,630"></path>
         </svg>
 
         <div class="diagram-caption">
@@ -753,14 +750,8 @@
         <div class="comp-grid">
 
           <div class="comp-card">
-            <div class="comp-card-head"><span class="comp-name">API Gateway</span><span class="comp-port">:6000</span></div>
-            <p class="comp-desc">Single entry point for platform traffic. Path-prefixed routing to every backend service, rate limiting, request forwarding, upstream health aggregation.</p>
-            <div class="comp-tags"><span class="tag">FastAPI</span><span class="tag">httpx</span><span class="tag">custom</span></div>
-          </div>
-
-          <div class="comp-card">
             <div class="comp-card-head"><span class="comp-name">Kong OSS</span><span class="comp-port">:8000</span></div>
-            <p class="comp-desc">Additional gateway option running DB-less/declarative — same routes as the custom gateway, no Kong-managed database. Alongside, not a replacement.</p>
+            <p class="comp-desc">The platform's sole API Gateway — for both external/inbound traffic and internal service-to-service calls. No separate custom gateway; every backend route lives here, DB-less/declarative.</p>
             <div class="comp-tags"><span class="tag accent">Kong 3.7</span><span class="tag">declarative config</span></div>
           </div>
 
@@ -790,7 +781,7 @@
 
           <div class="comp-card">
             <div class="comp-card-head"><span class="comp-name">Backstage</span><span class="comp-port">:3000</span></div>
-            <p class="comp-desc">Developer portal — single pane of glass with custom plugins for the Agent Registry, MCP Registry, Temporal, Langfuse, LiteLLM, plus TechDocs.</p>
+            <p class="comp-desc">Developer portal — single pane of glass with custom plugins for the Agent Registry, MCP Registry, Temporal, Langfuse, LiteLLM, plus TechDocs. Reached directly by external users, not through Kong — see callout below.</p>
             <div class="comp-tags"><span class="tag accent">Backstage</span><span class="tag">TypeScript</span><span class="tag">Postgres-backed</span></div>
           </div>
 
@@ -802,8 +793,12 @@
             <p>Local dev runs the lightweight FastAPI gateway above. Production deploys <a href="#" onclick="return false">Kuadrant MCP Gateway</a> instead — Envoy-based, requires a Kubernetes cluster with Gateway API and Istio. Selected by deployment path, never by a runtime flag.</p>
           </div>
           <div class="callout teal">
-            <h4>Why API Gateway <em>and</em> Kong</h4>
-            <p>The custom gateway is transparent and easy to extend in Python; Kong OSS brings a mature plugin ecosystem for production concerns (auth, rate limiting, observability plugins) without rewriting routing logic twice.</p>
+            <h4>Kong is the sole gateway, including internally</h4>
+            <p>Every service that calls another platform service does so through a Kong route (e.g. <code class="inline">http://kong:8000/litellm</code>), not the target's own Compose hostname or Kubernetes Service DNS name directly. One gateway to configure, observe, and secure.</p>
+          </div>
+          <div class="callout">
+            <h4>Backstage is the one exception</h4>
+            <p>As a developer portal meant to be reached directly by external users, Backstage keeps its own dedicated host port (<code class="inline">:3000</code>) as the primary access path, and its own outbound calls to other services go direct by Compose hostname rather than through Kong. Kong still carries an optional <code class="inline">/portal</code> route to it, but that isn't the canonical path.</p>
           </div>
         </div>
       </div>
@@ -975,22 +970,22 @@
         <div class="flow-step">
           <div class="flow-marker"><div class="flow-dot"></div><div class="flow-line"></div></div>
           <div class="flow-content">
-            <h4>Caller → API Gateway <code class="inline">:6000</code></h4>
-            <p>Request lands at the single entry point. Rate limiting and correlation-ID assignment happen here, before anything else sees the request.</p>
+            <h4>Caller → Kong <code class="inline">:8000</code></h4>
+            <p>Request lands at the platform's sole entry point, external or internal. Kong routes by path prefix (e.g. <code class="inline">/agent-runtime</code>) to the matching backend.</p>
           </div>
         </div>
         <div class="flow-step">
           <div class="flow-marker"><div class="flow-dot"></div><div class="flow-line"></div></div>
           <div class="flow-content">
-            <h4>Gateway → Agent Runtime</h4>
-            <p>Path-prefix routing forwards to the agent's hosting process. The gateway never knows what the agent does internally — just where to send the bytes.</p>
+            <h4>Kong → Agent Runtime</h4>
+            <p>Path-prefix routing forwards to the agent's hosting process. Kong never knows what the agent does internally — just where to send the bytes.</p>
           </div>
         </div>
         <div class="flow-step">
           <div class="flow-marker"><div class="flow-dot"></div><div class="flow-line"></div></div>
           <div class="flow-content">
-            <h4>Agent reasons, needs a tool → MCP Gateway <code class="inline">:8002</code></h4>
-            <p>The agent never calls an MCP server directly. It asks the gateway's namespaced catalog for a <code class="inline">{server_id}.{tool_name}</code>, and the gateway resolves which server owns it.</p>
+            <h4>Agent reasons, needs a tool → Kong → MCP Gateway <code class="inline">:8002</code></h4>
+            <p>The agent never calls an MCP server directly, and never calls MCP Gateway by its own hostname either — the request goes through Kong (<code class="inline">http://kong:8000/mcp-gateway</code>). Its namespaced catalog resolves a <code class="inline">{server_id}.{tool_name}</code> to the owning server.</p>
           </div>
         </div>
         <div class="flow-step">
@@ -1003,8 +998,8 @@
         <div class="flow-step">
           <div class="flow-marker"><div class="flow-dot"></div></div>
           <div class="flow-content">
-            <h4>Agent needs a model call → LiteLLM Service <code class="inline">:8001</code></h4>
-            <p>The only path to any LLM provider. LiteLLM applies fallback/retry policy, records cost, and forwards the trace to Langfuse — all invisible to the agent's own code.</p>
+            <h4>Agent needs a model call → Kong → LiteLLM Service <code class="inline">:8001</code></h4>
+            <p>The only path to any LLM provider, reached via <code class="inline">http://kong:8000/litellm</code>, never <code class="inline">litellm-service</code>'s own hostname. LiteLLM applies fallback/retry policy, records cost, and forwards the trace to Langfuse — all invisible to the agent's own code.</p>
           </div>
         </div>
       </div>
@@ -1052,7 +1047,7 @@
         <thead><tr><th>Environment</th><th>Orchestrator</th><th>Notes</th></tr></thead>
         <tbody>
           <tr><td>Local development</td><td class="tech">Docker Compose</td><td class="why">Profiles: <code class="inline">core</code> → <code class="inline">platform</code> → <code class="inline">observability</code> → <code class="inline">gateways</code>, each additive</td></tr>
-          <tr><td>Production</td><td class="tech">Kubernetes</td><td class="why">Helm charts per component; MCP Gateway swaps to Kuadrant, API Gateway can add Kong</td></tr>
+          <tr><td>Production</td><td class="tech">Kubernetes</td><td class="why">Helm charts per component; MCP Gateway swaps to Kuadrant, Kong stays the sole API Gateway in both environments</td></tr>
           <tr><td>Container runtime</td><td class="tech">OrbStack / Docker Desktop</td><td class="why">OrbStack recommended for lower memory footprint on Mac</td></tr>
           <tr><td>GitOps</td><td class="tech">Argo CD (planned)</td><td class="why">Declarative deployment from the same Helm charts</td></tr>
         </tbody>
@@ -1186,6 +1181,10 @@
           <h4>Backstage as the single pane of glass</h4>
           <p>Rather than a bespoke admin UI, the platform extends an established developer-portal framework with custom plugins — agent/tool discovery and monitoring live in one place developers already know.</p>
         </div>
+        <div class="callout">
+          <h4>Kong as the sole gateway, including internally</h4>
+          <p>Every service-to-service call routes through Kong, not a peer's Compose hostname or Kubernetes Service DNS name. One gateway to configure, observe, and secure, instead of policy split across a custom gateway and an edge proxy.</p>
+        </div>
       </div>
     </section>
 
@@ -1218,7 +1217,7 @@
           <tr><td>LLM observability</td><td class="tech">Langfuse</td><td class="why">Prompt traces, cost, evaluation — wired at LiteLLM</td></tr>
           <tr><td>Logging</td><td class="tech">structlog</td><td class="why">Structured JSON logs, correlation-ID propagation</td></tr>
           <tr><td>Developer portal</td><td class="tech">Backstage</td><td class="why">Discovery, catalog browsing, monitoring dashboards</td></tr>
-          <tr><td>API gateway</td><td class="tech">Custom FastAPI + Kong OSS</td><td class="why">Two ingress options, same backend routes</td></tr>
+          <tr><td>API gateway</td><td class="tech">Kong OSS</td><td class="why">Sole gateway for all traffic, external and internal, in both environments</td></tr>
           <tr><td>Local orchestration</td><td class="tech">Docker Compose</td><td class="why">Profile-gated local development</td></tr>
           <tr><td>Production orchestration</td><td class="tech">Kubernetes + Helm</td><td class="why">Identical containers, environment-specific values</td></tr>
           <tr><td>Testing</td><td class="tech">pytest</td><td class="why">Unit, integration, and per-service test suites</td></tr>

@@ -18,13 +18,39 @@ dependencies = [
     "langchain>=0.1.0",
     "litellm>=1.0.0",
     "structlog>=24.1.0",
-    "opentelemetry-api>=1.20.0",
-    "opentelemetry-sdk>=1.20.0",
+    # opentelemetry-exporter-jaeger-thrift is deprecated upstream and
+    # imports OTEL_EXPORTER_JAEGER_AGENT_HOST from opentelemetry.sdk, a
+    # constant removed from opentelemetry-sdk somewhere between 1.38.0
+    # and 1.40.0 (same issue documented and pinned in
+    # sdk/platform-sdk/pyproject.toml) -- without the ceiling here,
+    # dependency resolution picks the newest opentelemetry-sdk and this
+    # service crashes at import time.
+    "opentelemetry-api>=1.20.0,<1.39.0",
+    "opentelemetry-sdk>=1.20.0,<1.39.0",
     "opentelemetry-exporter-jaeger-thrift>=1.20.0",
+    # opentelemetry-exporter-jaeger-thrift imports `deprecated` at
+    # runtime but doesn't declare it as its own dependency (same issue
+    # documented and pinned in sdk/platform-sdk/pyproject.toml).
+    # Confirmed by reproduction: "ModuleNotFoundError: No module named
+    # 'deprecated'" on import of src.observability.
+    "deprecated>=1.2.0",
     "opentelemetry-instrumentation-fastapi>=0.41b0",
     "opentelemetry-instrumentation-httpx>=0.41b0",
+    # src/observability.py imports PrometheusMetricReader from this but
+    # it was never declared as a dependency. Confirmed by reproduction:
+    # "ModuleNotFoundError: No module named
+    # 'opentelemetry.exporter.prometheus'".
+    "opentelemetry-exporter-prometheus>=0.41b0",
     "prometheus-client>=0.19.0",
     "psycopg[binary]>=3.1.0",
     "sqlalchemy>=2.0.0",
     "redis>=5.0.0",
 ]
+
+[tool.hatch.build.targets.wheel]
+# Without this, Hatchling can't determine what to ship in the wheel: it
+# looks for a directory matching the normalized project name (e.g.
+# "agent_runtime"), which doesn't exist here -- every service uses a
+# plain `src/` layout instead. Confirmed by reproduction: `uv sync`
+# failed with "Unable to determine which files to ship inside the wheel".
+packages = ["src"]

@@ -19,8 +19,11 @@ dependencies = [
     "langgraph>=0.0.40",
     "langchain>=0.1.0",
     "langchain-community>=0.0.10",
-    # A2A (Agent2Agent) protocol support
-    "a2a-sdk>=0.2.16,<1.0.0",
+    # A2A (Agent2Agent) protocol support. The [http-server] extra pulls
+    # in starlette + sse-starlette, required by A2AFastAPIApplication --
+    # without it, mount_a2a() raises ImportError at startup (confirmed by
+    # reproduction).
+    "a2a-sdk[http-server]>=0.2.16,<1.0.0",
     # Metrics
     "prometheus-client>=0.19.0",
     # Tools

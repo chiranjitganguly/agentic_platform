@@ -476,66 +476,19 @@ services:
       - gateways
 
   # ============================================================================
-  # GATEWAYS - API Gateway, LiteLLM Proxy, MCP Gateway
+  # GATEWAYS - Kong (sole API Gateway), LiteLLM Proxy, MCP Gateway
   # (source lives under services/control-plane/ -- these are grouped here
   # by runtime function, i.e. edge-facing gateways, not by directory)
   # ============================================================================
 
-  api-gateway:
-    build:
-      # Repo-root context, not the service's own directory: this
-      # Dockerfile needs sdk/platform-sdk/ reachable for pyproject.toml's
-      # [tool.uv.sources] path dependency.
-      context: .
-      dockerfile: services/control-plane/api-gateway/Dockerfile
-    container_name: agent-platform-api-gateway
-    hostname: api-gateway
-    environment:
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      ENVIRONMENT: ${ENVIRONMENT:-development}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
-      JAEGER_AGENT_HOST: jaeger
-      JAEGER_AGENT_PORT: "6831"
-      PLATFORM_API_URL: http://platform-api:8000
-      AGENT_REGISTRY_URL: http://agent-registry:8000
-      LITELLM_SERVICE_URL: http://litellm-service:8001
-      MCP_GATEWAY_URL: http://mcp-gateway:8000
-      MCP_REGISTRY_URL: http://mcp-registry:8000
-    ports:
-      - "6000:6000"
-    depends_on:
-      platform-api:
-        condition: service_healthy
-      agent-registry:
-        condition: service_healthy
-      litellm-service:
-        condition: service_healthy
-      jaeger:
-        condition: service_healthy
-      mcp-registry:
-        condition: service_healthy
-    networks:
-      - agent-network
-    restart: unless-stopped
-    healthcheck:
-      # This compose-level override previously used curl, which shadows
-      # the Dockerfile's own HEALTHCHECK instruction (compose-level
-      # `healthcheck:` always wins over the image's baked-in one) -- so
-      # fixing the Dockerfile alone didn't fix the running container.
-      # api-gateway has no curl installed, only httpx via uv.
-      test: ["CMD", "uv", "run", "python", "-c", "import httpx; httpx.get('http://localhost:6000/health/live').raise_for_status()"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
-    profiles:
-      - gateways
-
-  # Kong OSS, running DB-less/declarative (KONG_DATABASE=off), alongside
-  # the existing custom api-gateway rather than replacing it -- this is
-  # an additional gateway option, routed via infrastructure/docker/kong.yml.
-  # Proxy on 8000/8443, Admin API on 8444 (not 8001, which litellm-service
-  # already occupies on the host).
+  # Kong OSS is the platform's ONLY API Gateway -- for both external/inbound
+  # traffic and internal service-to-service calls. There is no separate
+  # custom FastAPI gateway; every route below (and every inter-service
+  # *_URL env var throughout this file) points at Kong's proxy, which then
+  # forwards to the real backend per infrastructure/docker/kong.yml.
+  # Running DB-less/declarative (KONG_DATABASE=off). Proxy on 8000/8443,
+  # Admin API on 8444 (not 8001, which litellm-service already occupies on
+  # the host).
   kong:
     image: kong:3.7
     container_name: agent-platform-kong
@@ -578,6 +531,13 @@ services:
       retries: 5
       start_period: 20s
     profiles:
+      # Present from "platform" upward (not "core"), matching every
+      # service that now routes through it rather than calling a
+      # sibling's Compose hostname directly -- Backstage's proxy and
+      # several inter-service env vars point at Kong and run under
+      # "platform"/"observability" too, so Kong must be available there.
+      - platform
+      - observability
       - gateways
 
   litellm-service:
@@ -808,11 +768,18 @@ services:
       POSTGRES_USER: agent_user
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-password}
       POSTGRES_DB: backstage
+      # Backstage is a directly-accessible developer portal for external
+      # users (host port 3000 below, not fronted by Kong) -- its own
+      # backend calls out to these services directly by Compose hostname
+      # too, not through Kong, so Backstage's proxy keeps working
+      # independently of the internal service-to-service gateway policy.
       AGENT_REGISTRY_URL: http://agent-registry:8000
       MCP_REGISTRY_URL: http://mcp-registry:8000
       TEMPORAL_UI_URL: http://temporal-ui:8080
       LANGFUSE_URL: http://langfuse:3000
       LITELLM_SERVICE_URL: http://litellm-service:8001
+      # *_EXTERNAL_URL are for the developer's own browser, not
+      # server-to-server calls -- host-mapped localhost ports.
       TEMPORAL_UI_EXTERNAL_URL: http://localhost:8080
       LANGFUSE_EXTERNAL_URL: http://localhost:3002
       LITELLM_EXTERNAL_URL: http://localhost:8001
@@ -887,7 +854,9 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
-      LITELLM_SERVICE_URL: http://litellm-service:8001
+      # Routes through Kong (the platform's sole API Gateway), not
+      # litellm-service's own Compose hostname directly.
+      LITELLM_SERVICE_URL: http://kong:8000/litellm
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
     ports:
       - "8007:8000"
@@ -976,8 +945,10 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
-      LITELLM_SERVICE_URL: http://litellm-service:8001
-      MCP_GATEWAY_URL: http://mcp-gateway:8000
+      # Route through Kong (the platform's sole API Gateway), not each
+      # target service's own Compose hostname directly.
+      LITELLM_SERVICE_URL: http://kong:8000/litellm
+      MCP_GATEWAY_URL: http://kong:8000/mcp-gateway
       TEMPORAL_HOST: temporal
       TEMPORAL_PORT: "7233"
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
@@ -994,7 +965,7 @@ services:
         condition: service_healthy
       temporal:
         condition: service_healthy
-      litellm-service:
+      kong:
         condition: service_healthy
     networks:
       - agent-network
@@ -1037,8 +1008,12 @@ services:
     restart: unless-stopped
     healthcheck:
       # Compose-level override shadows the Dockerfile's own HEALTHCHECK;
-      # workflow-engine has no curl installed, only httpx via uv.
-      test: ["CMD", "uv", "run", "python", "-m", "httpx", "http://localhost:8004/health/live"]
+      # workflow-engine has no curl installed, only httpx via uv. `python
+      # -m httpx <url>` was never a valid invocation -- httpx has no
+      # __main__ module (confirmed by reproduction: "No module named
+      # httpx.__main__"); use the same inline-script pattern other
+      # services in this file use instead.
+      test: ["CMD", "uv", "run", "python", "-c", "import httpx; httpx.get('http://localhost:8004/health/live').raise_for_status()"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -1064,8 +1039,11 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
-      LITELLM_SERVICE_URL: http://litellm-service:8001
-      MCP_GATEWAY_URL: http://mcp-gateway:8000
+      # Routes through Kong (the platform's sole API Gateway), including
+      # for LLM calls -- per platform convention, agents never call
+      # litellm-service or mcp-gateway by their own Compose hostname.
+      LITELLM_SERVICE_URL: http://kong:8000/litellm
+      MCP_GATEWAY_URL: http://kong:8000/mcp-gateway
       # Shared across every agent so A2A bearer tokens issued by one
       # agent verify correctly at another (see JWTCallContextBuilder /
       # build_authenticated_headers in platform_sdk.a2a_support).
@@ -1076,7 +1054,7 @@ services:
     depends_on:
       jaeger:
         condition: service_healthy
-      litellm-service:
+      kong:
         condition: service_healthy
     networks:
       - agent-network
@@ -1098,8 +1076,11 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       JAEGER_AGENT_HOST: jaeger
       JAEGER_AGENT_PORT: "6831"
-      LITELLM_SERVICE_URL: http://litellm-service:8001
-      MCP_GATEWAY_URL: http://mcp-gateway:8000
+      # Routes through Kong (the platform's sole API Gateway), including
+      # for LLM calls -- per platform convention, agents never call
+      # litellm-service or mcp-gateway by their own Compose hostname.
+      LITELLM_SERVICE_URL: http://kong:8000/litellm
+      MCP_GATEWAY_URL: http://kong:8000/mcp-gateway
       # Shared across every agent so A2A bearer tokens issued by one
       # agent verify correctly at another (see JWTCallContextBuilder /
       # build_authenticated_headers in platform_sdk.a2a_support).
@@ -1110,7 +1091,7 @@ services:
     depends_on:
       jaeger:
         condition: service_healthy
-      litellm-service:
+      kong:
         condition: service_healthy
     networks:
       - agent-network

@@ -26,4 +26,8 @@ EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=5s --retries=5 \
     CMD curl -f http://localhost:8000/health/live || exit 1
 
-CMD ["python", "-m", "uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# `uv sync` installs into .venv/, invisible to the system `python` -- must
+# invoke via `uv run` (confirmed by reproduction: the previous bare
+# `python -m uvicorn` CMD failed every start with "No module named
+# uvicorn", so this service never actually ran in this environment).
+CMD ["uv", "run", "python", "-m", "uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]

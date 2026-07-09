@@ -32,13 +32,14 @@ Agent_Platform/
 | `agent-registry/` | 8003 | Agent registration, discovery, versioning, health |
 | `mcp-registry/` | 8004 | MCP server/tool registration and search |
 | `mcp-gateway/` | 8002 | Lightweight MCP routing gateway — **local/Docker Compose only**; see "MCP Gateway" below |
-| `api-gateway/` | 6000 | Central routing, rate limiting, request proxying |
 | `litellm-service/` | 8001 | LiteLLM proxy — the platform's only sanctioned path to LLM providers |
 
-`mcp-gateway/`, `api-gateway/`, and `litellm-service/` are grouped here by
-function (they're all edge-facing gateways/ingress), not because they do
-discovery/registration like the rest of `control-plane/` — see "Category
-definitions" in `CLAUDE.md`.
+`mcp-gateway/` and `litellm-service/` are grouped here by function (they're
+edge-facing gateways/ingress), not because they do discovery/registration
+like the rest of `control-plane/` — see "Category definitions" in
+`CLAUDE.md`. There is no separate `api-gateway/` service — **Kong is the
+platform's sole API Gateway**, for both external and internal
+service-to-service traffic. See "Kong: the sole API Gateway" below.
 
 ### data-plane/ — agent execution & routing
 
@@ -66,6 +67,40 @@ definitions" in `CLAUDE.md`.
 Port numbers above are the actual `docker-compose.yml` host-side mappings —
 confirm against that file if in doubt, since it's the single source of truth
 for what's actually exposed and where.
+
+---
+
+## Kong: the sole API Gateway (with one exception: Backstage)
+
+Kong OSS (`kong` in `docker-compose.yml`, `infrastructure/helm/kong/` for
+Kubernetes) is the **only** API Gateway in this platform, for both
+external/inbound traffic and internal service-to-service calls. There is
+no separate custom FastAPI gateway. Every backend service — the
+registries, `litellm-service`, `mcp-gateway`, `agent-runtime`,
+`workflow-engine`, `memory-service`, and `artifact-service` — has a route
+in `infrastructure/docker/kong.yml` (local) and
+`infrastructure/helm/kong/values.yaml` (production), keyed by a distinct
+path prefix, e.g. `http://kong:8000/litellm`.
+
+Services that call another platform service do so through their Kong
+route, not the target's own Compose hostname/Kubernetes Service DNS name
+directly — e.g. `memory-service`'s `LITELLM_SERVICE_URL` is
+`http://kong:8000/litellm`, not `http://litellm-service:8001`. When adding
+a new service that other services need to call, add its route to both
+Kong config files in the same change.
+
+**Backstage is the one exception.** It's a developer portal meant to be
+reached directly by external users, not proxied through the gateway meant
+for service-to-service traffic — its own host port (3000) is the primary
+and intended access path. Its backend's own outbound calls (to
+agent-registry, mcp-registry, litellm-service, temporal-ui, langfuse) also
+go direct by Compose hostname, not through Kong, so its proxy config
+doesn't depend on Kong being up. Kong does still carry an *optional*
+`/portal` route to Backstage (see `infrastructure/docker/kong.yml`) as an
+alternate path, but it's not the canonical way to reach it.
+
+Kong runs DB-less/declarative in both environments — no Kong-managed
+Postgres database to operate.
 
 ---
 
@@ -130,10 +165,9 @@ service in isolation).
 
 ## Known naming/placement notes
 
-- `services/platform/api` (generic skeleton) and
-  `services/control-plane/api-gateway` (real routing gateway) are
-  genuinely different services, not duplicates — don't confuse them by
-  name.
+- `services/platform/api` is a generic health/status/metrics skeleton, not
+  a routing gateway — don't confuse it with Kong, the platform's actual
+  API Gateway.
 - Categories are assigned by function, not by "where it was easiest to add
   at the time": control-plane = discovery/metadata + edge-facing gateways,
   data-plane = agent execution, platform = cross-cutting capabilities.

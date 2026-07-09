@@ -201,15 +201,6 @@ key namespace between tests.
 
 ## Known Limitations
 
-- **Docker build context**: `pyproject.toml` declares `platform-sdk` as
-  a relative `file://` path dependency, but `docker-compose.yml`'s
-  build context for this service is scoped to its own directory, so
-  the SDK is unreachable during `docker build`. This is a platform-wide
-  issue affecting every service with a `platform-sdk` dependency
-  (api-gateway, litellm-service, mcp-gateway, mcp-registry), not
-  specific to this service; fixing it requires changing build contexts
-  to the repo root across `docker-compose.yml`. See the comment in
-  `Dockerfile`.
 - **Semantic search is exact, not indexed**: `LongTermMemoryStore.semantic_search`
   does a full cosine-distance scan; there's no IVFFlat/HNSW index yet.
   Fine at demo/small scale, but should be added

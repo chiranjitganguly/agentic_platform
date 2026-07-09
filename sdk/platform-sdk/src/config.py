@@ -51,7 +51,12 @@ class Settings(BaseSettings):
     kafka_auto_offset_reset: str = "earliest"
     kafka_max_poll_records: int = 500
 
-    # LiteLLM (points at litellm-service, the platform's LiteLLM implementation)
+    # LiteLLM (points at litellm-service, the platform's LiteLLM implementation).
+    # Kong is the platform's sole API Gateway -- in Docker Compose and
+    # Kubernetes this is always overridden via env var to Kong's proxy
+    # (e.g. http://kong:8000/litellm), never litellm-service's own
+    # hostname directly. The localhost default here is only ever used
+    # when running a service on the host outside any container network.
     litellm_service_url: str = "http://localhost:8001"
     litellm_master_key: str = ""
     litellm_timeout: int = 60
@@ -63,7 +68,7 @@ class Settings(BaseSettings):
     temporal_namespace: str = "default"
     temporal_queue: str = "default"
 
-    # MCP Gateway
+    # MCP Gateway. Same Kong-routing convention as litellm_service_url above.
     mcp_gateway_url: str = "http://localhost:8002"
     mcp_gateway_timeout: int = 30
 

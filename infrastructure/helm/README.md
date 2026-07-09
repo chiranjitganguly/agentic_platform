@@ -16,13 +16,13 @@
   and install instructions.
 - `kong/` — **complete and installable.** Wraps the upstream
   [Kong Gateway](https://github.com/Kong/kong) OSS Helm chart
-  (`kong/kong` from `charts.konghq.com`) in DB-less/declarative mode, as
-  an additional production API Gateway option alongside the existing
-  custom `services/control-plane/api-gateway`. Unlike Kuadrant, this has a
-  local Docker Compose equivalent (the `kong` service in
-  `docker-compose.yml`, config in `infrastructure/docker/kong.yml`) since
-  it needs neither Gateway API CRDs nor a service mesh. See its own
-  README for install instructions.
+  (`kong/kong` from `charts.konghq.com`) in DB-less/declarative mode. Kong
+  is the platform's **sole** API Gateway, for both external and internal
+  service-to-service traffic — there is no separate custom gateway.
+  Unlike Kuadrant, this has a local Docker Compose equivalent (the `kong`
+  service in `docker-compose.yml`, config in
+  `infrastructure/docker/kong.yml`) since it needs neither Gateway API
+  CRDs nor a service mesh. See its own README for install instructions.
 
 Local development does not use Helm at all — it uses
 `docker-compose.yml` at the repo root. See `docs/STRUCTURE.md` for the full
